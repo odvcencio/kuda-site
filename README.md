@@ -18,5 +18,5 @@ kuda build --target=c23 -o dist/kuda-site .
 ./dist/kuda-site
 ```
 
-Set `KUDA_BIN` to override the compiler binary path used by `/playground`.
-The server listens on `127.0.0.1:8090` by default.
+The server listens on `0.0.0.0:8080` by default and exposes `GET /healthz`.
+It probes `/app/bin/kuda` first (container image) and falls back to `/home/draco/work/.runtime/kuda-kor-bin`.

@@ -10,6 +10,17 @@ struct RunResult {
     label: []u8,
 }
 
+// KudaBin prefers the container-installed compiler at /app/bin/kuda and falls
+// back to the local chi-1 binary when running outside Docker/Kubernetes.
+func KudaBin() -> str uses /fs:ro {
+    let f = fs.open_ro("/app/bin/kuda")
+    if f.err == 0 {
+        fs.close(f.val)
+        return "/app/bin/kuda"
+    }
+    return "/home/draco/work/.runtime/kuda-kor-bin"
+}
+
 func writeSource(path: str, src: []u8) -> bool uses /fs:rw {
     let f = fs.open_rw(path)
     if f.err != 0 { return false }
@@ -28,7 +39,7 @@ func copyMsg(mut out: []mut u8, msg: []u8) -> usize {
     return n
 }
 
-func RunCompiler(mode: []u8, source: []u8, mut out: []mut u8) -> RunResult uses /fs:rw, /proc:exec {
+func RunCompiler(kudaBin: str, mode: []u8, source: []u8, mut out: []mut u8) -> RunResult uses /fs:rw, /proc:exec {
     var r: RunResult
     let srcPath: str = "/tmp/kuda-play-0.kd"
     if !writeSource(srcPath, source) {
@@ -74,7 +85,7 @@ func RunCompiler(mode: []u8, source: []u8, mut out: []mut u8) -> RunResult uses 
     }
 
     var outLen: usize = 0
-    let res = proc.run("/home/draco/work/.runtime/kuda-kor-bin", args[0..argc], b"", out, &mut outLen, 2500)
+    let res = proc.run(kudaBin, args[0..argc], b"", out, &mut outLen, 2500)
     if res.err == 110 {
         r.ok = false
         r.exitCode = 110

@@ -3,5 +3,5 @@ pkg main
 import kuda_site.server
 
 func main() -> i32 uses /net:rw, /fs:rw, /clock:ro, /rand:ro, /proc:exec {
-    return server.Listen("127.0.0.1:8090")
+    return server.Listen("0.0.0.0:8080")
 }

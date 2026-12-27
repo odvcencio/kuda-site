@@ -7,35 +7,27 @@ import kor.net.router
 import kor.web.auth
 import kuda_site.presets
 import kuda_site.pages
+import kuda_site.docs
 
 func routeTable(method: usize, target: []u8) -> usize {
-    var exact: [11]router.Route
+    var exact: [12]router.Route
     exact[0] = router.Route.{method: 1, path: b"/", endpoint: 1}
     exact[1] = router.Route.{method: 1, path: b"/docs", endpoint: 2}
     exact[2] = router.Route.{method: 1, path: b"/playground", endpoint: 4}
     exact[3] = router.Route.{method: 2, path: b"/__actions/playground", endpoint: 5}
-    exact[4] = router.Route.{method: 1, path: b"/app.css", endpoint: 10}
-    exact[5] = router.Route.{method: 1, path: b"/assets/brand/kuda-mark-transparent-dark.svg", endpoint: 11}
-    exact[6] = router.Route.{method: 1, path: b"/assets/brand/kuda-m31-lockup-dark.svg", endpoint: 12}
-    exact[7] = router.Route.{method: 1, path: b"/assets/brand/kuda-favicon.svg", endpoint: 13}
-    exact[8] = router.Route.{method: 1, path: b"/assets/brand/kuda-social-card.svg", endpoint: 14}
-    exact[9] = router.Route.{method: 1, path: b"/boot.js", endpoint: 15}
-    exact[10] = router.Route.{method: 1, path: b"/gpu.js", endpoint: 16}
+    exact[4] = router.Route.{method: 1, path: b"/healthz", endpoint: 6}
+    exact[5] = router.Route.{method: 1, path: b"/app.css", endpoint: 10}
+    exact[6] = router.Route.{method: 1, path: b"/assets/brand/kuda-mark-transparent-dark.svg", endpoint: 11}
+    exact[7] = router.Route.{method: 1, path: b"/assets/brand/kuda-m31-lockup-dark.svg", endpoint: 12}
+    exact[8] = router.Route.{method: 1, path: b"/assets/brand/kuda-favicon.svg", endpoint: 13}
+    exact[9] = router.Route.{method: 1, path: b"/assets/brand/kuda-social-card.svg", endpoint: 14}
+    exact[10] = router.Route.{method: 1, path: b"/boot.js", endpoint: 15}
+    exact[11] = router.Route.{method: 1, path: b"/gpu.js", endpoint: 16}
     let m = router.Match(exact[..], method, target)
     if m != 0 { return m }
     var prefixes: [1]router.Route
     prefixes[0] = router.Route.{method: 1, path: b"/docs/", endpoint: 3}
     return router.MatchPrefix(prefixes[..], method, target)
-}
-
-func sendAll(fd: i32, data: []u8) -> bool uses /net:rw {
-    var off: usize = 0
-    while off < data.len {
-        let sent = net.write_timeout(fd, data[off..data.len], 500)
-        if sent.err != 0 || sent.val == 0 { return false }
-        off = off + sent.val
-    }
-    return true
 }
 
 func isValidMode(mode: []u8) -> bool {
@@ -46,7 +38,7 @@ func isValidMode(mode: []u8) -> bool {
         text.Equal(mode, b"wasm32")
 }
 
-func handlePlaygroundGet(fd: i32, target: []u8, req: []u8, at: usize, keys: &auth.Keys, now: i64) uses /net:rw, /rand:ro {
+func handlePlaygroundGet(fd: i32, kudaBin: str, target: []u8, req: []u8, at: usize, keys: &auth.Keys, now: i64) uses /net:rw, /rand:ro, /proc:exec {
     var qpreset: [64]u8
     let qn = http.Query(target, b"preset", qpreset[..])
     var pidx: usize = 0
@@ -71,10 +63,10 @@ func handlePlaygroundGet(fd: i32, target: []u8, req: []u8, at: usize, keys: &aut
         http.SendBytes(fd, 500, b"text/plain", b"", b"CSRF error")
         return
     }
-    pages.SendPlayground(fd, pidx, presets.Code(pidx), b"check", csrf[..], cookieBuf[0..cookieLen], false, false, b"", b"")
+    pages.SendPlayground(fd, kudaBin, pidx, presets.Code(pidx), b"check", csrf[..], cookieBuf[0..cookieLen], false, false, b"", b"")
 }
 
-func handlePlaygroundPost(fd: i32, req: []u8, m: &web.Message, keys: &auth.Keys, now: i64, limit: &mut router.Window) uses /net:rw, /fs:rw, /rand:ro, /proc:exec {
+func handlePlaygroundPost(fd: i32, kudaBin: str, req: []u8, m: &web.Message, keys: &auth.Keys, now: i64, limit: &mut router.Window) uses /net:rw, /fs:rw, /rand:ro, /proc:exec {
     let cookies = web.Header(req, m.headers, b"Cookie")
     var csrfHdr = web.Header(req, m.headers, b"X-CSRF-Token")
     let body = req[m.body..m.used]
@@ -113,18 +105,18 @@ func handlePlaygroundPost(fd: i32, req: []u8, m: &web.Message, keys: &auth.Keys,
         var id: [16]u8
         auth.Session(keys, cookies, now, id[..])
         web.SignCsrf(keys.current, id[..], now + 3600, fresh[..])
-        pages.SendPlayground(fd, pidx, presets.Code(pidx), mode, fresh[..], b"", true, false, b"Too large", b"Source exceeds the 8 KiB playground limit.")
+        pages.SendPlayground(fd, kudaBin, pidx, presets.Code(pidx), mode, fresh[..], b"", true, false, b"Too large", b"Source exceeds the 8 KiB playground limit.")
         return
     }
 
     var outBuf: [4096]u8
-    let res = RunCompiler(mode, srcBuf[0..sn], outBuf[..])
+    let res = RunCompiler(kudaBin, mode, srcBuf[0..sn], outBuf[..])
 
     var id: [16]u8
     var fresh: [76]u8
     auth.Session(keys, cookies, now, id[..])
     web.SignCsrf(keys.current, id[..], now + 3600, fresh[..])
-    pages.SendPlayground(fd, pidx, srcBuf[0..sn], mode, fresh[..], b"", true, res.ok, res.label, outBuf[0..res.len])
+    pages.SendPlayground(fd, kudaBin, pidx, srcBuf[0..sn], mode, fresh[..], b"", true, res.ok, res.label, outBuf[0..res.len])
 }
 
 func handleStatic(fd: i32, route: usize) uses /net:rw, /fs:ro {
@@ -149,7 +141,7 @@ func handleStatic(fd: i32, route: usize) uses /net:rw, /fs:ro {
     }
 }
 
-func handleClient(fd: i32, keys: &auth.Keys, now: i64, playLimit: &mut router.Window) uses /net:rw, /fs:rw, /rand:ro, /proc:exec {
+func handleClient(fd: i32, kudaBin: str, keys: &auth.Keys, now: i64, playLimit: &mut router.Window) uses /net:rw, /fs:rw, /rand:ro, /proc:exec {
     var req: [16384]u8
     let m = http.ReadReq(fd, req[..], 1000)
     if m.state != 1 {
@@ -166,9 +158,11 @@ func handleClient(fd: i32, keys: &auth.Keys, now: i64, playLimit: &mut router.Wi
         let slug = router.Suffix(target, b"/docs/")
         pages.SendDocs(fd, slug)
     } else if route == 4 {
-        handlePlaygroundGet(fd, target, req[0..m.used], m.headers, keys, now)
+        handlePlaygroundGet(fd, kudaBin, target, req[0..m.used], m.headers, keys, now)
     } else if route == 5 {
-        handlePlaygroundPost(fd, req[0..m.used], &m, keys, now, playLimit)
+        handlePlaygroundPost(fd, kudaBin, req[0..m.used], &m, keys, now, playLimit)
+    } else if route == 6 {
+        http.SendBytes(fd, 200, b"text/plain", b"Cache-Control: no-store\r\n", b"ok\n")
     } else if route >= 10 && route <= 16 {
         handleStatic(fd, route)
     } else {
@@ -177,6 +171,11 @@ func handleClient(fd: i32, keys: &auth.Keys, now: i64, playLimit: &mut router.Wi
 }
 
 func Listen(addr: str) -> i32 uses /net:rw, /fs:rw, /clock:ro, /rand:ro, /proc:exec {
+    let kudaBin = KudaBin()
+    // Pre-highlight landing and docs Kuda snippets once into static .bss pools.
+    pages.WarmHighlights(kudaBin)
+    docs.WarmHighlights(kudaBin)
+
     var keyBytes: [32]u8
     let rnd = rand.fill(keyBytes[..])
     if rnd.err != 0 || rnd.val != 32 { return 5 }
@@ -190,7 +189,7 @@ func Listen(addr: str) -> i32 uses /net:rw, /fs:rw, /clock:ro, /rand:ro, /proc:e
         let c = net.accept_timeout(lfd, 500)
         if c.err == 0 {
             let now = clock.wall_ns() / 1000000000i64
-            handleClient(c.val, &keys, now, &mut playLimit)
+            handleClient(c.val, kudaBin, &keys, now, &mut playLimit)
             net.close(c.val)
         }
     }
