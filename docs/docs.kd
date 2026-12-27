@@ -67,10 +67,10 @@ func esc(fd: i32, data: []u8) -> bool uses /net:rw {
 func code(fd: i32, src: []u8) -> bool uses /net:rw {
     if !http.SendChunk(fd, b"<pre class=\"code-block\"><code>") { return false }
     var pos: usize = 0
-    var buf: [2048]u8
+    var buf: [4096]u8
     while pos < src.len {
         var lineEnd = pos
-        while lineEnd < src.len && src[lineEnd] != 10 && lineEnd - pos < 240 {
+        while lineEnd < src.len && src[lineEnd] != 10 && lineEnd - pos < 160 {
             lineEnd = lineEnd + 1
         }
         var next = lineEnd
