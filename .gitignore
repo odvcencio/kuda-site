@@ -1,0 +1,4 @@
+.kuda/
+dist/
+*.kdreceipt.json
+/tmp/

@@ -1,0 +1,198 @@
+pkg kuda_site.server
+
+import std.text
+import x.web
+import kor.net.http
+import kor.net.router
+import kor.web.auth
+import kuda_site.presets
+import kuda_site.pages
+
+func routeTable(method: usize, target: []u8) -> usize {
+    var exact: [11]router.Route
+    exact[0] = router.Route.{method: 1, path: b"/", endpoint: 1}
+    exact[1] = router.Route.{method: 1, path: b"/docs", endpoint: 2}
+    exact[2] = router.Route.{method: 1, path: b"/playground", endpoint: 4}
+    exact[3] = router.Route.{method: 2, path: b"/__actions/playground", endpoint: 5}
+    exact[4] = router.Route.{method: 1, path: b"/app.css", endpoint: 10}
+    exact[5] = router.Route.{method: 1, path: b"/assets/brand/kuda-mark-transparent-dark.svg", endpoint: 11}
+    exact[6] = router.Route.{method: 1, path: b"/assets/brand/kuda-m31-lockup-dark.svg", endpoint: 12}
+    exact[7] = router.Route.{method: 1, path: b"/assets/brand/kuda-favicon.svg", endpoint: 13}
+    exact[8] = router.Route.{method: 1, path: b"/assets/brand/kuda-social-card.svg", endpoint: 14}
+    exact[9] = router.Route.{method: 1, path: b"/boot.js", endpoint: 15}
+    exact[10] = router.Route.{method: 1, path: b"/gpu.js", endpoint: 16}
+    let m = router.Match(exact[..], method, target)
+    if m != 0 { return m }
+    var prefixes: [1]router.Route
+    prefixes[0] = router.Route.{method: 1, path: b"/docs/", endpoint: 3}
+    return router.MatchPrefix(prefixes[..], method, target)
+}
+
+func sendAll(fd: i32, data: []u8) -> bool uses /net:rw {
+    var off: usize = 0
+    while off < data.len {
+        let sent = net.write_timeout(fd, data[off..data.len], 500)
+        if sent.err != 0 || sent.val == 0 { return false }
+        off = off + sent.val
+    }
+    return true
+}
+
+func isValidMode(mode: []u8) -> bool {
+    return text.Equal(mode, b"check") ||
+        text.Equal(mode, b"verify") ||
+        text.Equal(mode, b"fmt") ||
+        text.Equal(mode, b"c23") ||
+        text.Equal(mode, b"wasm32")
+}
+
+func handlePlaygroundGet(fd: i32, target: []u8, req: []u8, at: usize, keys: &auth.Keys, now: i64) uses /net:rw, /rand:ro {
+    var qpreset: [64]u8
+    let qn = http.Query(target, b"preset", qpreset[..])
+    var pidx: usize = 0
+    if qn <= qpreset.len { pidx = presets.Find(qpreset[0..qn]) }
+
+    var id: [16]u8
+    var csrf: [76]u8
+    var cookieBuf: [192]u8
+    var cookieLen: usize = 0
+    let cookies = web.Header(req, at, b"Cookie")
+    if !auth.Session(keys, cookies, now, id[..]) {
+        let rnd = rand.fill(id[..])
+        if rnd.err != 0 || rnd.val != 16 {
+            http.SendBytes(fd, 500, b"text/plain", b"", b"Session error")
+            return
+        }
+        cookieLen = auth.SetSession(cookieBuf[..], 0, keys, id[..], now)
+        if cookieLen > cookieBuf.len { cookieLen = 0 }
+    }
+    let clen = web.SignCsrf(keys.current, id[..], now + 3600, csrf[..])
+    if clen != 76 {
+        http.SendBytes(fd, 500, b"text/plain", b"", b"CSRF error")
+        return
+    }
+    pages.SendPlayground(fd, pidx, presets.Code(pidx), b"check", csrf[..], cookieBuf[0..cookieLen], false, false, b"", b"")
+}
+
+func handlePlaygroundPost(fd: i32, req: []u8, m: &web.Message, keys: &auth.Keys, now: i64, limit: &mut router.Window) uses /net:rw, /fs:rw, /rand:ro, /proc:exec {
+    let cookies = web.Header(req, m.headers, b"Cookie")
+    var csrfHdr = web.Header(req, m.headers, b"X-CSRF-Token")
+    let body = req[m.body..m.used]
+
+    var csrfBuf: [80]u8
+    var token: []u8 = csrfHdr
+    if token.len == 0 {
+        let tn = web.FormField(body, b"_kd_csrf", csrfBuf[..])
+        if tn == 76 { token = csrfBuf[0..76] }
+    }
+    if !auth.Guard(keys, cookies, token, now) {
+        http.SendBytes(fd, 403, b"text/plain", b"Cache-Control: no-store\r\n", b"Reload the playground page to renew your session.")
+        return
+    }
+    if !router.Allow(limit, now, 30) {
+        http.SendBytes(fd, 429, b"text/plain", b"Cache-Control: no-store\r\n", b"Rate limit reached. Wait a moment and try again.")
+        return
+    }
+
+    var presetBuf: [64]u8
+    let pn = web.FormField(body, b"preset", presetBuf[..])
+    var pidx: usize = 0
+    if pn <= presetBuf.len { pidx = presets.Find(presetBuf[0..pn]) }
+
+    var modeBuf: [16]u8
+    let mn = web.FormField(body, b"mode", modeBuf[..])
+    var mode: []u8 = b"check"
+    if mn <= modeBuf.len && isValidMode(modeBuf[0..mn]) {
+        mode = modeBuf[0..mn]
+    }
+
+    var srcBuf: [8192]u8
+    let sn = web.FormField(body, b"source", srcBuf[..])
+    if sn > srcBuf.len {
+        var fresh: [76]u8
+        var id: [16]u8
+        auth.Session(keys, cookies, now, id[..])
+        web.SignCsrf(keys.current, id[..], now + 3600, fresh[..])
+        pages.SendPlayground(fd, pidx, presets.Code(pidx), mode, fresh[..], b"", true, false, b"Too large", b"Source exceeds the 8 KiB playground limit.")
+        return
+    }
+
+    var outBuf: [4096]u8
+    let res = RunCompiler(mode, srcBuf[0..sn], outBuf[..])
+
+    var id: [16]u8
+    var fresh: [76]u8
+    auth.Session(keys, cookies, now, id[..])
+    web.SignCsrf(keys.current, id[..], now + 3600, fresh[..])
+    pages.SendPlayground(fd, pidx, srcBuf[0..sn], mode, fresh[..], b"", true, res.ok, res.label, outBuf[0..res.len])
+}
+
+func handleStatic(fd: i32, route: usize) uses /net:rw, /fs:ro {
+    var ok = false
+    if route == 10 {
+        ok = http.SendStatic(fd, "public/app.css", b"text/css; charset=utf-8", b"public, max-age=300")
+    } else if route == 11 {
+        ok = http.SendStatic(fd, "assets/brand/kuda-mark-transparent-dark.svg", b"image/svg+xml", b"public, max-age=86400")
+    } else if route == 12 {
+        ok = http.SendStatic(fd, "assets/brand/kuda-m31-lockup-dark.svg", b"image/svg+xml", b"public, max-age=86400")
+    } else if route == 13 {
+        ok = http.SendStatic(fd, "assets/brand/kuda-favicon.svg", b"image/svg+xml", b"public, max-age=86400")
+    } else if route == 14 {
+        ok = http.SendStatic(fd, "assets/brand/kuda-social-card.svg", b"image/svg+xml", b"public, max-age=86400")
+    } else if route == 15 {
+        ok = http.SendStatic(fd, "dist/boot.js", b"text/javascript; charset=utf-8", b"public, max-age=300")
+    } else if route == 16 {
+        ok = http.SendStatic(fd, "dist/gpu.js", b"text/javascript; charset=utf-8", b"public, max-age=300")
+    }
+    if !ok {
+        http.SendBytes(fd, 404, b"text/plain", b"", b"Asset not found")
+    }
+}
+
+func handleClient(fd: i32, keys: &auth.Keys, now: i64, playLimit: &mut router.Window) uses /net:rw, /fs:rw, /rand:ro, /proc:exec {
+    var req: [16384]u8
+    let m = http.ReadReq(fd, req[..], 1000)
+    if m.state != 1 {
+        http.SendBytes(fd, 400, b"text/plain", b"", b"Bad request")
+        return
+    }
+    let target = req[m.path..m.end]
+    let route = routeTable(m.method, target)
+    if route == 1 {
+        pages.SendLanding(fd)
+    } else if route == 2 {
+        pages.SendDocs(fd, b"getting-started")
+    } else if route == 3 {
+        let slug = router.Suffix(target, b"/docs/")
+        pages.SendDocs(fd, slug)
+    } else if route == 4 {
+        handlePlaygroundGet(fd, target, req[0..m.used], m.headers, keys, now)
+    } else if route == 5 {
+        handlePlaygroundPost(fd, req[0..m.used], &m, keys, now, playLimit)
+    } else if route >= 10 && route <= 16 {
+        handleStatic(fd, route)
+    } else {
+        pages.SendNotFound(fd)
+    }
+}
+
+func Listen(addr: str) -> i32 uses /net:rw, /fs:rw, /clock:ro, /rand:ro, /proc:exec {
+    var keyBytes: [32]u8
+    let rnd = rand.fill(keyBytes[..])
+    if rnd.err != 0 || rnd.val != 32 { return 5 }
+    let keys = auth.Keys.{current: keyBytes[..], previous: b"", secure: false}
+    let listener = net.listen(addr)
+    if listener.err != 0 { return listener.err }
+    let lfd = listener.val
+    defer net.close(lfd)
+    var playLimit: router.Window
+    while true {
+        let c = net.accept_timeout(lfd, 500)
+        if c.err == 0 {
+            let now = clock.wall_ns() / 1000000000i64
+            handleClient(c.val, &keys, now, &mut playLimit)
+            net.close(c.val)
+        }
+    }
+    return 0
+}

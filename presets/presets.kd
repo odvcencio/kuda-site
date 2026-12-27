@@ -1,0 +1,69 @@
+pkg kuda_site.presets
+
+import std.text
+
+// Curated Kuda v0.11.0 Playground presets. Zero disk reads, zero allocations.
+struct Preset {
+    id: []u8,
+    label: []u8,
+    code: []u8,
+}
+
+func Count() -> usize { return 8 }
+
+func ID(i: usize) -> []u8 {
+    if i == 0 { return b"hello-cell" }
+    if i == 1 { return b"closures-iterators" }
+    if i == 2 { return b"const-arrayvec" }
+    if i == 3 { return b"rich-errors" }
+    if i == 4 { return b"wide-i128" }
+    if i == 5 { return b"portable-simd" }
+    if i == 6 { return b"cap-grants" }
+    if i == 7 { return b"realtime-math" }
+    return b"hello-cell"
+}
+
+func Label(i: usize) -> []u8 {
+    if i == 0 { return b"Hello Cell (@wire + budgets)" }
+    if i == 1 { return b"Closures and Fused Iterators" }
+    if i == 2 { return b"Const Generics ArrayVec" }
+    if i == 3 { return b"Rich Typed Errors and guard" }
+    if i == 4 { return b"Native i128 and mul_wide" }
+    if i == 5 { return b"Portable SIMD Vec<f32, 4>" }
+    if i == 6 { return b"Typed Plan 9 Capabilities" }
+    if i == 7 { return b"Deterministic Math and @realtime" }
+    return b"Hello Cell (@wire + budgets)"
+}
+
+func Find(id: []u8) -> usize {
+    for i in 0..8 {
+        if text.Equal(ID(i), id) { return i }
+    }
+    return 0
+}
+
+func Code(i: usize) -> []u8 {
+    if i == 1 {
+        return b"pkg fused_iter\n\n@prove_fused\n@assert_fact(fused = true)\n@budget(stack = 32KiB, alloc = 0)\nfunc Total(xs: []i64, bias: i64) -> i64 {\n    return xs.iter().map(|x| x + bias).filter(|x| x > 3i64).sum()\n}\n\n@budget(stack = 32KiB, alloc = 0)\nfunc main() -> i32 {\n    let arr: [4]i64 = [1i64, 2i64, 3i64, 4i64]\n    let s = Total(arr[0..4], 1i64)\n    // (2, 3, 4, 5) filtered > 3 gives 4 + 5 = 9\n    if s != 9i64 { return 1 }\n    return 0\n}\n"
+    }
+    if i == 2 {
+        return b"pkg array_vec_demo\n\n@requires(N >= 1)\nstruct ArrayVec<T, const N: usize> {\n    data: [N]T,\n    len: u32,\n}\n\nfunc (v: &mut ArrayVec<T, N>) push(val: T) -> bool {\n    if v.len >= (N as u32) {\n        return false\n    }\n    v.data[v.len as usize] = val\n    v.len = v.len + 1u32\n    return true\n}\n\nfunc (v: &mut ArrayVec<T, N>) pop() -> ?T {\n    if v.len == 0u32 {\n        return none\n    }\n    v.len = v.len - 1u32\n    return some(v.data[v.len as usize])\n}\n\n@budget(stack = 32KiB, alloc = 0)\nfunc main() -> i32 {\n    var q: ArrayVec<i32, 4>\n    q.push(10i32)\n    q.push(32i32)\n    let b = q.pop() ?? 0i32\n    let a = q.pop() ?? 0i32\n    if a + b != 42i32 { return 1 }\n    return 0\n}\n"
+    }
+    if i == 3 {
+        return b"pkg rich_errors\n\nenum ParseError {\n    InvalidByte { offset: u32, byte: u8 }\n    EmptyInput\n}\n\n@budget(stack = 32KiB, alloc = 0)\nfunc ParseHeader(data: []u8) -> u8 ! ParseError {\n    guard data.len > 0 else {\n        fail ParseError.EmptyInput\n    }\n    guard data[0] == 0x4bu8 else {\n        fail ParseError.InvalidByte.{offset: 0u32, byte: data[0]}\n    }\n    return data[0]\n}\n\n@budget(stack = 32KiB, alloc = 0)\nfunc main() -> i32 {\n    let packet = b\"KUDA\"\n    let r = ParseHeader(packet)\n    return match r {\n        Result.Ok(b) => if b == 0x4bu8 { 0 } else { 1 },\n        ParseError.InvalidByte { offset, byte } => (offset as i32) + (byte as i32),\n        ParseError.EmptyInput => 2,\n    }\n}\n"
+    }
+    if i == 4 {
+        return b"pkg wide_math\n\n@budget(stack = 32KiB, alloc = 0)\nfunc DivMaxBy3() -> u64 {\n    let max_u128: u128 = 0xffffffffffffffffffffffffffffffffu128\n    let q: u128 = max_u128 / 3u128\n    return q as u64\n}\n\n@budget(stack = 32KiB, alloc = 0)\nfunc MulWideLow(a: u64, b: u64) -> u64 {\n    let wide: u128 = (a as u128) * (b as u128)\n    return wide as u64\n}\n\nfunc main() -> i32 {\n    let lo = DivMaxBy3()\n    if lo == 0u64 { return 1 }\n    let p = MulWideLow(0x100000000u64, 0x100000000u64)\n    if p != 0u64 { return 2 }\n    return 0\n}\n"
+    }
+    if i == 5 {
+        return b"pkg simd_dot\n\n@budget(stack = 32KiB, alloc = 0)\nfunc Dot4(a: Vec<f32, 4>, b: Vec<f32, 4>) -> f32 {\n    return simd.reduce_add(a * b)\n}\n\n@budget(stack = 32KiB, alloc = 0)\nfunc main() -> i32 {\n    let xs: [4]f32 = [1.0f32, 2.0f32, 3.0f32, 4.0f32]\n    let ys: [4]f32 = [2.0f32, 3.0f32, 4.0f32, 5.0f32]\n    let a: Vec<f32, 4> = simd.load(xs[..], 0)\n    let b: Vec<f32, 4> = simd.load(ys[..], 0)\n    let d = Dot4(a, b)\n    if d < 39.9f32 || d > 40.1f32 { return 1 }\n    return 0\n}\n"
+    }
+    if i == 6 {
+        return b"pkg cap_grants\n\ncapability ReadWriteSamples {\n    read(dst: []mut u8) -> !usize\n    write(src: []u8) -> !usize\n}\n\ncapability ReadSamples {\n    read(dst: []mut u8) -> !usize\n}\n\ncap Samples at \"/samples\" {\n    file \"pcm\": rw u8,\n}\n\n@entry(\"pcm\")\nimpl ReadWriteSamples for Samples {}\n\n@entry(\"pcm\")\nimpl ReadSamples for Samples {}\n\n@budget(stack = 32KiB, alloc = 0)\nfunc ReadAttenuated(dst: []mut u8) -> !usize uses /samples/pcm:rw {\n    let parent = Samples_open_pcm_as_ReadWriteSamples()?\n    let ro: Grant<Samples, ReadSamples> = delegate(&parent)?\n    let n = ro.read(dst)?\n    clunk(ro)\n    revoke(&parent)\n    clunk(parent)\n    return n\n}\n\nfunc main() -> i32 { return 0 }\n"
+    }
+    if i == 7 {
+        return b"pkg realtime_step\n\nimport std.math\n\n@deterministic\n@budget(stack = 4KiB, alloc = 0)\nfunc Decay(dt: f64) -> f64 {\n    return math.ExpF64(-2.0 * dt)\n}\n\n@deterministic\n@realtime(max_stack = 4KiB, alloc = 0)\nfunc EulerStep(pos: f64, vel: f64, dt: f64) -> f64 {\n    return (pos + vel * dt) * (1.0 - 2.0 * dt)\n}\n\nfunc main() -> i32 {\n    if EulerStep(1.0, 0.5, 0.016) <= 0.0 { return 1 }\n    if Decay(0.016) <= 0.0 { return 2 }\n    return 0\n}\n"
+    }
+    // Preset 0: Hello Cell
+    return b"pkg hello_cell\n\n@wire(size = 24, align = 4)\nstruct GsxmHeader {\n    magic: u32le = 0x4d585347,\n    version: u16le = 1,\n    opcode: u16le,\n    request_id: u32le,\n    payload_size: u32le,\n    status: i32le,\n    flags: u32le,\n}\n\n@assert_fact(allocates == none)\nfunc VerifyBudget(step_time: Duration, frame_mem: Bytes) -> u64 {\n    let total_time: Duration = step_time + 10ms\n    let total_mem: Bytes = frame_mem + 64KiB\n    return total_time.as_u64() + total_mem.as_u64()\n}\n\n@assert_fact(allocates == none)\nfunc VerifyHeader(hdr: GsxmHeader) -> bool {\n    return hdr.magic == 0x4d585347 && hdr.version == 1 && @sizeof(GsxmHeader) == 24\n}\n\n@assert_fact(allocates == none)\nfunc main() -> i32 {\n    let hdr = GsxmHeader.{\n        opcode: 3,\n        request_id: 7,\n        payload_size: 64,\n        status: 0,\n        flags: 1,\n    }\n    if !VerifyHeader(hdr) { return 1 }\n    if VerifyBudget(5ms, 4KiB) == 0u64 { return 2 }\n    return 0\n}\n"
+}

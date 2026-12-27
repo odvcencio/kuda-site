@@ -1,0 +1,109 @@
+pkg kuda_site.server
+
+import std.text
+
+// Real capability-gated, zero-shell compiler runner backed by proc.run.
+struct RunResult {
+    ok: bool,
+    exitCode: i32,
+    len: usize,
+    label: []u8,
+}
+
+func writeSource(path: str, src: []u8) -> bool uses /fs:rw {
+    let f = fs.open_rw(path)
+    if f.err != 0 { return false }
+    defer fs.close(f.val)
+    let tr = fs.truncate(f.val, 0u64)
+    if tr.err != 0 { return false }
+    if src.len == 0 { return true }
+    let w = fs.pwrite(f.val, 0u64, src)
+    return w.err == 0 && w.val == src.len
+}
+
+func copyMsg(mut out: []mut u8, msg: []u8) -> usize {
+    var n = msg.len
+    if n > out.len { n = out.len }
+    for i in 0..n { out[i] = msg[i] }
+    return n
+}
+
+func RunCompiler(mode: []u8, source: []u8, mut out: []mut u8) -> RunResult uses /fs:rw, /proc:exec {
+    var r: RunResult
+    let srcPath: str = "/tmp/kuda-play-0.kd"
+    if !writeSource(srcPath, source) {
+        r.ok = false
+        r.exitCode = 5
+        r.label = b"Write failed"
+        r.len = copyMsg(out, b"Unable to write playground source to /tmp.")
+        return r
+    }
+
+    var args: [6]str
+    var argc: usize = 0
+    if text.Equal(mode, b"verify") {
+        args[0] = "verify"
+        args[1] = "--json"
+        args[2] = srcPath
+        argc = 3
+    } else if text.Equal(mode, b"fmt") {
+        args[0] = "fmt"
+        args[1] = srcPath
+        argc = 2
+    } else if text.Equal(mode, b"c23") {
+        args[0] = "build"
+        args[1] = "--target=c23"
+        args[2] = "--no-cache"
+        args[3] = "-o"
+        args[4] = "/tmp/kuda-play-0.elf"
+        args[5] = srcPath
+        argc = 6
+    } else if text.Equal(mode, b"wasm32") {
+        args[0] = "build"
+        args[1] = "--target=wasm32"
+        args[2] = "--no-cache"
+        args[3] = "-o"
+        args[4] = "/tmp/kuda-play-0.wasm"
+        args[5] = srcPath
+        argc = 6
+    } else {
+        args[0] = "check"
+        args[1] = "--no-cache"
+        args[2] = srcPath
+        argc = 3
+    }
+
+    var outLen: usize = 0
+    let res = proc.run("/home/draco/work/.runtime/kuda-kor-bin", args[0..argc], b"", out, &mut outLen, 2500)
+    if res.err == 110 {
+        r.ok = false
+        r.exitCode = 110
+        r.label = b"Timed out (2500 ms)"
+        r.len = copyMsg(out, b"Compiler run exceeded the 2500 ms sandbox timeout.")
+        return r
+    }
+    if res.err != 0 {
+        r.ok = false
+        r.exitCode = res.err
+        r.label = b"Sandbox error"
+        r.len = copyMsg(out, b"Failed to launch compiler process.")
+        return r
+    }
+    r.exitCode = res.val
+    if outLen > out.len { outLen = out.len }
+    r.len = outLen
+    if res.val == 0 {
+        r.ok = true
+        r.label = b"PASS (exit 0)"
+        if r.len == 0 {
+            r.len = copyMsg(out, b"Completed with exit status 0.")
+        }
+    } else {
+        r.ok = false
+        r.label = b"Diagnostics / error"
+        if r.len == 0 {
+            r.len = copyMsg(out, b"Compiler exited with a non-zero status.")
+        }
+    }
+    return r
+}

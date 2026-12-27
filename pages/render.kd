@@ -1,0 +1,288 @@
+pkg kuda_site.pages
+
+import std.text
+import x.web
+import kor.net.http
+import kor.web.highlight
+import kor.web.nav
+import kuda_site.presets
+import kuda_site.docs
+
+// Small stack-buffer helpers keep every route well under the 32 KiB fiber stack.
+func sendEsc(fd: i32, data: []u8) -> bool uses /net:rw {
+    var pos: usize = 0
+    while pos < data.len {
+        var end = pos + 384
+        if end > data.len { end = data.len }
+        var buf: [2048]u8
+        let n = web.Escaped(buf[..], 0, data[pos..end])
+        if n > buf.len || !http.SendChunk(fd, buf[0..n]) { return false }
+        pos = end
+    }
+    return true
+}
+
+func sendCodeInner(fd: i32, code: []u8) -> bool uses /net:rw {
+    var pos: usize = 0
+    var buf: [2048]u8
+    while pos < code.len {
+        var lineEnd = pos
+        while lineEnd < code.len && code[lineEnd] != 10 && lineEnd - pos < 240 {
+            lineEnd = lineEnd + 1
+        }
+        var next = lineEnd
+        if lineEnd < code.len && code[lineEnd] == 10 {
+            lineEnd = lineEnd + 1
+            next = lineEnd
+        }
+        let n = highlight.Highlight(buf[..], 0, code[pos..lineEnd])
+        if n > buf.len {
+            if !sendEsc(fd, code[pos..lineEnd]) { return false }
+        } else {
+            if !http.SendChunk(fd, buf[0..n]) { return false }
+        }
+        pos = next
+    }
+    return true
+}
+
+func SendCode(fd: i32, code: []u8) -> bool uses /net:rw {
+    if !http.SendChunk(fd, b"<pre class=\"code-block\"><code>") { return false }
+    if !sendCodeInner(fd, code) { return false }
+    return http.SendChunk(fd, b"</code></pre>")
+}
+
+func sendCodeWindow(fd: i32, title: []u8, code: []u8, cls: []u8) -> bool uses /net:rw {
+    if !http.SendChunk(fd, b"<div class=\"") { return false }
+    if !http.SendChunk(fd, cls) { return false }
+    if !http.SendChunk(fd, b"\"><div class=\"code-bar\"><span>") { return false }
+    if !sendEsc(fd, title) { return false }
+    if !http.SendChunk(fd, b"</span><span>Kuda v0.11.0</span></div>") { return false }
+    if !SendCode(fd, code) { return false }
+    return http.SendChunk(fd, b"</div>")
+}
+
+func sendDocHead(fd: i32, title: []u8, desc: []u8, activeRoute: usize) -> bool uses /net:rw {
+    if !http.SendChunk(fd, b"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>") { return false }
+    if !sendEsc(fd, title) { return false }
+    if !http.SendChunk(fd, b"</title><meta name=\"description\" content=\"") { return false }
+    if !sendEsc(fd, desc) { return false }
+    if !http.SendChunk(fd, b"\"><meta property=\"og:image\" content=\"/assets/brand/kuda-social-card.svg\"><link rel=\"icon\" type=\"image/svg+xml\" href=\"/assets/brand/kuda-favicon.svg\"><link rel=\"stylesheet\" href=\"/app.css\"></head><body>") { return false }
+    if activeRoute == 1 {
+        if !http.SendChunk(fd, b"<header class=\"site-header site-header--hero\">") { return false }
+    } else {
+        if !http.SendChunk(fd, b"<header class=\"site-header\">") { return false }
+    }
+    if !http.SendChunk(fd, b"<div class=\"nav-inner\"><a class=\"brand\" href=\"/\"><img src=\"/assets/brand/kuda-mark-transparent-dark.svg\" alt=\"\" width=\"28\" height=\"28\"><span>Kuda</span></a><nav class=\"nav-links\" aria-label=\"Primary\">") { return false }
+    if activeRoute == 2 {
+        if !http.SendChunk(fd, b"<a href=\"/docs\" aria-current=\"page\">Docs</a>") { return false }
+    } else {
+        if !http.SendChunk(fd, b"<a href=\"/docs\">Docs</a>") { return false }
+    }
+    if activeRoute == 3 {
+        if !http.SendChunk(fd, b"<a href=\"/docs/spec\" aria-current=\"page\">Spec</a>") { return false }
+    } else {
+        if !http.SendChunk(fd, b"<a href=\"/docs/spec\">Spec</a>") { return false }
+    }
+    if activeRoute == 4 {
+        if !http.SendChunk(fd, b"<a href=\"/playground\" aria-current=\"page\">Playground</a>") { return false }
+    } else {
+        if !http.SendChunk(fd, b"<a href=\"/playground\">Playground</a>") { return false }
+    }
+    return http.SendChunk(fd, b"<a href=\"https://github.com/odvcencio/kuda\" rel=\"noopener\">GitHub</a></nav></div></header><main>")
+}
+
+func sendDocFoot(fd: i32, includeBootJS: bool) -> bool uses /net:rw {
+    if !http.SendChunk(fd, b"</main><footer class=\"site-footer\"><div class=\"footer-inner\"><a href=\"/\"><img src=\"/assets/brand/kuda-m31-lockup-dark.svg\" alt=\"Kuda by M31 Labs\" height=\"44\"></a><div class=\"footer-links\"><a href=\"/docs\">Docs</a><a href=\"/docs/spec\">Spec</a><a href=\"/playground\">Playground</a><a href=\"https://github.com/odvcencio/kuda\" rel=\"noopener\">GitHub</a></div></div></footer>") { return false }
+    if includeBootJS {
+        var buf: [256]u8
+        let n = nav.BootScript(buf[..], 0, b"/boot.js", b"/gpu.js")
+        if n <= buf.len {
+            if !http.SendChunk(fd, buf[0..n]) { return false }
+        }
+    }
+    return http.SendChunk(fd, b"</body></html>")
+}
+
+// Landing page (Tier 1: 0 B JavaScript)
+func SendLanding(fd: i32) -> bool uses /net:rw {
+    if !http.SendChunkedHead(fd, 200, b"text/html; charset=utf-8", b"Cache-Control: public, max-age=60\r\n") { return false }
+    if !sendDocHead(fd, b"Kuda v0.11.0 | Systems, web, and 3D in one verified language", b"Zero-GC systems, web, 3D, and formal verification in one language with Plan 9 capabilities and six compilation targets.", 1) { return false }
+
+    // Centered monumental hero with brand star mark and wide syntax-highlighted showcase
+    if !http.SendChunk(fd, b"<section class=\"hero\"><div class=\"hero-inner\"><img class=\"hero-mark\" src=\"/assets/brand/kuda-mark-transparent-dark.svg\" alt=\"Kuda Delta Andromedae mark\" width=\"72\" height=\"72\"><h1>Systems, web, and 3D in one verified language.</h1><p class=\"hero-sub\">Zero garbage collection, Plan 9 capabilities, and formal proofs compiled to native ELFs, WebAssembly, Go, JavaScript, and PTX.</p><a class=\"cta-primary\" href=\"/playground\">Open the playground</a>") { return false }
+    let heroCode = b"pkg telemetry\n\n@wire(size = 24, align = 4)\nstruct PacketHeader {\n    magic: u32le = 0x4b554441,\n    version: u16le = 1,\n    kind: u16le,\n    seq: u32le,\n    len: u32le,\n    status: i32le,\n    flags: u32le,\n}\n\n@prove_fused\n@budget(stack = 32KiB, alloc = 0)\nfunc EnergySum(samples: []f32, gain: f32) -> f32 {\n    return samples.iter().map(|s| s * gain).filter(|s| s > 0.0f32).sum()\n}\n\n@budget(stack = 32KiB, alloc = 0)\nfunc Process(buf: []mut u8) -> !usize uses /samples/pcm:rw {\n    let parent = Samples_open_pcm_as_ReadWriteSamples()?\n    let ro: Grant<Samples, ReadSamples> = delegate(&parent)?\n    defer clunk(parent)\n    let n = ro.read(buf)?\n    clunk(ro)\n    return n\n}\n"
+    if !sendCodeWindow(fd, b"telemetry.kd", heroCode, b"hero-stage") { return false }
+    if !http.SendChunk(fd, b"</div></section>") { return false }
+
+    // Asymmetric band 1: Tiny binaries & zero-GC memory
+    if !http.SendChunk(fd, b"<section class=\"band\"><div class=\"split\"><div class=\"split-copy\"><h2>Tiny static binaries without garbage collection</h2><p>Every allocation is explicit, scoped to a lexical arena, or proved absent before linking. Borrowed slices and scoped view structs keep memory safety without lifetime annotations.</p><ul class=\"quiet-list\"><li><strong>hello_cell.kd</strong><span>1,280 B static ELF, zero alloc</span></li><li><strong>Default fiber stack</strong><span>4 KiB pure, 32 KiB with I/O</span></li><li><strong>Disjoint borrows</strong><span>split_at_mut and restrict</span></li></ul><a class=\"text-link\" href=\"/docs/memory\">Read the memory model</a></div>") { return false }
+    let memCode = b"// Lexical arena and disjoint mutable slice split\nfunc Transform(buf: []mut u8, mid: usize) -> usize {\n    let (left, right) = buf.split_at_mut(mid)\n    for i in 0..left.len {\n        left[i] = left[i] ^ 0x5au8\n    }\n    for i in 0..right.len {\n        right[i] = right[i] + 1u8\n    }\n    return left.len + right.len\n}\n\n@wire(size = 16, align = 4)\nstruct FrameHead {\n    seq: u64le,\n    len: u32le,\n    crc: u32le,\n}\n"
+    if !sendCodeWindow(fd, b"memory.kd", memCode, b"feature-code") { return false }
+    if !http.SendChunk(fd, b"</div></section>") { return false }
+
+    // Asymmetric band 2: Waves 3-4 expressiveness (reversed split)
+    if !http.SendChunk(fd, b"<section class=\"band\"><div class=\"split split--reverse\">") { return false }
+    let exprCode = b"// Zero-alloc closures, SIMD, const generics, and rich errors\nstruct ArrayVec<T, const N: usize> {\n    data: [N]T,\n    len: u32,\n}\n\nfunc Dot4(a: Vec<f32, 4>, b: Vec<f32, 4>) -> f32 {\n    return simd.reduce_add(a * b)\n}\n\nenum ParseError {\n    InvalidByte { offset: u32, byte: u8 }\n    EmptyInput\n}\n\nfunc CheckHead(data: []u8) -> u8 ! ParseError {\n    guard data.len > 0 else { fail ParseError.EmptyInput }\n    return data[0]\n}\n"
+    if !sendCodeWindow(fd, b"expressive.kd", exprCode, b"feature-code") { return false }
+    if !http.SendChunk(fd, b"<div class=\"split-copy\"><h2>Expressive types that lower to tight loops</h2><p>Kuda v0.11.0 pairs native 128-bit integers, const generics, portable SIMD vectors, and rich error unions with zero-allocation closures fused before code generation.</p><ul class=\"quiet-list\"><li><strong>Wide integers</strong><span>Native i128, u128, mul_hi, mul_wide</span></li><li><strong>Portable SIMD</strong><span>Vec&lt;T, N&gt;, Mask&lt;N&gt;, scalar fallback</span></li><li><strong>Error handling</strong><span>guard, errdefer, caller-buffered .context()</span></li></ul><a class=\"text-link\" href=\"/docs/language\">Explore the type system</a></div></div></section>") { return false }
+
+    // Asymmetric band 3: Plan 9 capabilities & formal proofs
+    if !http.SendChunk(fd, b"<section class=\"band\"><div class=\"split\"><div class=\"split-copy\"><h2>Explicit capabilities and checkable proofs</h2><p>Functions carry no ambient authority. External effects appear in the uses row, narrow through generational Grant handles, and feed directly into static verification and deterministic build receipts.</p><ul class=\"quiet-list\"><li><strong>Grammar blob</strong><span>30,880 B, 1,295 states, GLR=0</span></li><li><strong>Diagnostic catalog</strong><span>155 KDxxxx codes with examples</span></li><li><strong>Fusion verifier</strong><span>Independent loop proof in v2 receipts</span></li></ul><a class=\"text-link\" href=\"/docs/verification\">Inspect verification proofs</a></div>") { return false }
+    let capCode = b"capability ReadSamples {\n    read(dst: []mut u8) -> !usize\n}\n\n@deterministic\n@realtime(max_stack = 4KiB, alloc = 0)\nfunc EulerStep(pos: f64, vel: f64, dt: f64) -> f64 {\n    return (pos + vel * dt) * (1.0 - 2.0 * dt)\n}\n\n// Rejects I/O, alloc, and .context() at build time\n// Every math.kd function runs without libm\n"
+    if !sendCodeWindow(fd, b"verify.kd", capCode, b"feature-code") { return false }
+    if !http.SendChunk(fd, b"</div></section>") { return false }
+
+    // Targets table
+    if !http.SendChunk(fd, b"<section class=\"band\"><div class=\"band-head\"><h2>One Typed MIR, six compilation targets</h2><p>Compile the same checked program to static native binaries, freestanding WebAssembly, pure Go packages, portable cross-builds, minimal browser ES modules, or CUDA PTX kernels.</p></div><div class=\"data-table-wrap\"><table class=\"data-table\"><thead><tr><th>Target</th><th>Backend</th><th>What it emits</th></tr></thead><tbody><tr><td>c23</td><td>emit/c23</td><td>Portable GNU23 C across ftlc, zig cc, clang, and gcc with M:N fibers, Linux epoll netpoll, and 1,280 B static ELFs.</td></tr><tr><td>wasm32</td><td>emit/wasm32</td><td>Freestanding WebAssembly with simd128 and zero WASI or libc imports.</td></tr><tr><td>gopkg</td><td>emit/gopkg</td><td>CGO_ENABLED=0 Go packages pairing Plan 9 assembly leaves with a pure-Go twin for race checks.</td></tr><tr><td>portable</td><td>emit/portable</td><td>Zero-C cross-platform builder across 9 targets including Plan 9, FreeBSD, macOS, Windows, and wasip1.</td></tr><tr><td>js</td><td>emit/js</td><td>Pure MIR ES2022 split runtime: boot.js (3,787 B gzip) plus lazy-loaded KGPU v2 gpu.js (4,607 B gzip).</td></tr><tr><td>ptx</td><td>emit/ptx</td><td>CUDA PTX compute kernels for parallel loops, reductions, bfloat16, argmax, and warp top-k.</td></tr></tbody></table></div></section>") { return false }
+
+    // Closing band
+    if !http.SendChunk(fd, b"<section class=\"closing-band\"><div><h2>Test the real compiler in your browser</h2><p>Run kuda check, verify, fmt, C23 emission, or WebAssembly builds directly against Kuda v0.11.0 with zero local setup.</p></div><a class=\"cta-primary\" href=\"/playground\">Open the playground</a></section>") { return false }
+
+    if !sendDocFoot(fd, false) { return false }
+    return http.EndChunks(fd)
+}
+
+// Documentation page (Tier 1: 0 B JavaScript, chunked streaming)
+func SendDocs(fd: i32, slug: []u8) -> bool uses /net:rw {
+    let idx = docs.Find(slug)
+    let title = docs.Title(idx)
+    var activeNav: usize = 2
+    if idx == 7 { activeNav = 3 }
+    if !http.SendChunkedHead(fd, 200, b"text/html; charset=utf-8", b"Cache-Control: public, max-age=60\r\n") { return false }
+    var pageTitle: [128]u8
+    var tn = text.Put(pageTitle[..], 0, title)
+    tn = text.Put(pageTitle[..], tn, b" | Kuda v0.11.0 Docs")
+    if !sendDocHead(fd, pageTitle[0..tn], docs.Summary(idx), activeNav) { return false }
+
+    if !http.SendChunk(fd, b"<div class=\"docs-shell\"><aside class=\"docs-nav\" aria-label=\"Documentation\"><p class=\"docs-nav-title\">Documentation</p><ul>") { return false }
+    for i in 0..8 {
+        if !http.SendChunk(fd, b"<li><a href=\"/docs/") { return false }
+        if !http.SendChunk(fd, docs.Slug(i)) { return false }
+        if i == idx {
+            if !http.SendChunk(fd, b"\" aria-current=\"page\">") { return false }
+        } else {
+            if !http.SendChunk(fd, b"\">") { return false }
+        }
+        if !sendEsc(fd, docs.Title(i)) { return false }
+        if !http.SendChunk(fd, b"</a></li>") { return false }
+    }
+    if !http.SendChunk(fd, b"</ul></aside><article class=\"docs-article\"><h1>") { return false }
+    if !sendEsc(fd, title) { return false }
+    if !http.SendChunk(fd, b"</h1>") { return false }
+
+    if !docs.StreamBody(fd, idx) { return false }
+
+    if !http.SendChunk(fd, b"<nav class=\"docs-pager\" aria-label=\"Chapter navigation\">") { return false }
+    if idx > 0 {
+        if !http.SendChunk(fd, b"<a href=\"/docs/") { return false }
+        if !http.SendChunk(fd, docs.Slug(idx - 1)) { return false }
+        if !http.SendChunk(fd, b"\">Previous: ") { return false }
+        if !sendEsc(fd, docs.Title(idx - 1)) { return false }
+        if !http.SendChunk(fd, b"</a>") { return false }
+    } else {
+        if !http.SendChunk(fd, b"<span></span>") { return false }
+    }
+    if idx + 1 < 8 {
+        if !http.SendChunk(fd, b"<a href=\"/docs/") { return false }
+        if !http.SendChunk(fd, docs.Slug(idx + 1)) { return false }
+        if !http.SendChunk(fd, b"\">Next: ") { return false }
+        if !sendEsc(fd, docs.Title(idx + 1)) { return false }
+        if !http.SendChunk(fd, b"</a>") { return false }
+    }
+    if !http.SendChunk(fd, b"</nav></article></div>") { return false }
+
+    if !sendDocFoot(fd, false) { return false }
+    return http.EndChunks(fd)
+}
+
+func modeRadio(fd: i32, val: []u8, label: []u8, selected: []u8) -> bool uses /net:rw {
+    if !http.SendChunk(fd, b"<label class=\"mode-option\"><input type=\"radio\" name=\"mode\" value=\"") { return false }
+    if !http.SendChunk(fd, val) { return false }
+    if text.Equal(val, selected) {
+        if !http.SendChunk(fd, b"\" checked>") { return false }
+    } else {
+        if !http.SendChunk(fd, b"\">") { return false }
+    }
+    if !http.SendChunk(fd, b"<span>") { return false }
+    if !sendEsc(fd, label) { return false }
+    return http.SendChunk(fd, b"</span></label>")
+}
+
+// Playground workbench (progressive HTML form + boot.js, never loads gpu.js)
+func SendPlayground(fd: i32, presetIdx: usize, source: []u8, mode: []u8, csrf: []u8, cookieHdr: []u8, hasOutput: bool, ok: bool, statusLabel: []u8, output: []u8) -> bool uses /net:rw {
+    var extra: [256]u8
+    var en = text.Put(extra[..], 0, b"Cache-Control: private, no-store\r\n")
+    if cookieHdr.len > 0 { en = text.Put(extra[..], en, cookieHdr) }
+    if !http.SendChunkedHead(fd, 200, b"text/html; charset=utf-8", extra[0..en]) { return false }
+    if !sendDocHead(fd, b"Playground | Kuda v0.11.0", b"Run kuda check, verify, explain, fmt, C23 emission, and WebAssembly builds against the real Kuda compiler.", 4) { return false }
+
+    if !http.SendChunk(fd, b"<section class=\"play-shell\"><div class=\"play-head\"><h1>Kuda playground</h1><p>Runs the real compiler inside a bounded, zero-shell sandbox.</p></div>") { return false }
+    if !http.SendChunk(fd, b"<form method=\"post\" action=\"/__actions/playground\"><input type=\"hidden\" name=\"_kd_csrf\" value=\"") { return false }
+    if !sendEsc(fd, csrf) { return false }
+    if !http.SendChunk(fd, b"\"><div class=\"play-toolbar\"><label class=\"sr-only\" for=\"preset-select\">Example preset</label><div class=\"select-wrap\"><select id=\"preset-select\" name=\"preset\">") { return false }
+    for i in 0..8 {
+        if !http.SendChunk(fd, b"<option value=\"") { return false }
+        if !http.SendChunk(fd, presets.ID(i)) { return false }
+        if i == presetIdx {
+            if !http.SendChunk(fd, b"\" selected>") { return false }
+        } else {
+            if !http.SendChunk(fd, b"\">") { return false }
+        }
+        if !sendEsc(fd, presets.Label(i)) { return false }
+        if !http.SendChunk(fd, b"</option>") { return false }
+    }
+    if !http.SendChunk(fd, b"</select><svg class=\"select-chevron\" viewBox=\"0 0 16 16\" fill=\"none\" aria-hidden=\"true\"><path d=\"M4 6l4 4 4-4\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></div>") { return false }
+
+    if !http.SendChunk(fd, b"<div class=\"mode-group\" role=\"radiogroup\" aria-label=\"Compiler mode\">") { return false }
+    if !modeRadio(fd, b"check", b"Check", mode) { return false }
+    if !modeRadio(fd, b"verify", b"Verify", mode) { return false }
+    if !modeRadio(fd, b"fmt", b"Format", mode) { return false }
+    if !modeRadio(fd, b"c23", b"C23", mode) { return false }
+    if !modeRadio(fd, b"wasm32", b"WASM32", mode) { return false }
+    if !http.SendChunk(fd, b"</div><button class=\"cta-primary play-run\" type=\"submit\">Run compiler</button></div>") { return false }
+
+    if !http.SendChunk(fd, b"<div class=\"play-grid\"><div class=\"play-pane\"><div class=\"pane-label\"><span>Source (max 8 KiB)</span><span>main.kd</span></div><label class=\"sr-only\" for=\"source-editor\">Kuda source code</label><textarea id=\"source-editor\" class=\"code-input\" name=\"source\" spellcheck=\"false\" autocomplete=\"off\" autocapitalize=\"off\">") { return false }
+    if !sendEsc(fd, source) { return false }
+    if !http.SendChunk(fd, b"</textarea></div><div class=\"play-pane play-pane--out\"><div class=\"pane-label\"><span>Compiler output</span>") { return false }
+    if hasOutput {
+        if ok {
+            if !http.SendChunk(fd, b"<span class=\"status-pass\">") { return false }
+        } else {
+            if !http.SendChunk(fd, b"<span class=\"status-fail\">") { return false }
+        }
+        if !sendEsc(fd, statusLabel) { return false }
+        if !http.SendChunk(fd, b"</span>") { return false }
+    } else {
+        if !http.SendChunk(fd, b"<span>Ready</span>") { return false }
+    }
+    if hasOutput {
+        if !http.SendChunk(fd, b"</div><pre class=\"play-output\">") { return false }
+        if !sendEsc(fd, output) { return false }
+        if !http.SendChunk(fd, b"</pre></div></div></form>") { return false }
+    } else {
+        if !http.SendChunk(fd, b"</div><pre class=\"play-output play-output--empty\">Choose a preset and mode, then run the compiler to inspect diagnostics, formatted source, verification output, C23 code, or WASM32 build metadata.</pre></div></div></form>") { return false }
+    }
+
+    // Quiet preset links so switching presets works with zero JS
+    if !http.SendChunk(fd, b"<nav class=\"preset-links\" aria-label=\"Example presets\"><span>Presets:</span>") { return false }
+    for i in 0..8 {
+        if !http.SendChunk(fd, b"<a href=\"/playground?preset=") { return false }
+        if !http.SendChunk(fd, presets.ID(i)) { return false }
+        if !http.SendChunk(fd, b"\">") { return false }
+        if !sendEsc(fd, presets.Label(i)) { return false }
+        if !http.SendChunk(fd, b"</a>") { return false }
+    }
+    if !http.SendChunk(fd, b"</nav></section>") { return false }
+
+    if !sendDocFoot(fd, false) { return false }
+    return http.EndChunks(fd)
+}
+
+func SendNotFound(fd: i32) -> bool uses /net:rw {
+    if !http.SendChunkedHead(fd, 404, b"text/html; charset=utf-8", b"Cache-Control: no-store\r\n") { return false }
+    if !sendDocHead(fd, b"Not found | Kuda v0.11.0", b"Requested page not found.", 0) { return false }
+    if !http.SendChunk(fd, b"<section class=\"band not-found-band\"><div class=\"band-head\"><h1>Page not found</h1><p>The path you requested does not exist on this server.</p><a class=\"cta-primary\" href=\"/\">Return home</a></div></section>") { return false }
+    if !sendDocFoot(fd, false) { return false }
+    return http.EndChunks(fd)
+}

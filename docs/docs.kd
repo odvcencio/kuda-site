@@ -1,0 +1,204 @@
+pkg kuda_site.docs
+
+import std.text
+import x.web
+import kor.net.http
+import kor.web.highlight
+
+func Count() -> usize { return 8 }
+
+func Slug(i: usize) -> []u8 {
+    if i == 0 { return b"getting-started" }
+    if i == 1 { return b"language" }
+    if i == 2 { return b"memory" }
+    if i == 3 { return b"errors" }
+    if i == 4 { return b"capabilities" }
+    if i == 5 { return b"verification" }
+    if i == 6 { return b"targets" }
+    if i == 7 { return b"spec" }
+    return b"getting-started"
+}
+
+func Title(i: usize) -> []u8 {
+    if i == 0 { return b"Getting started" }
+    if i == 1 { return b"Language and types" }
+    if i == 2 { return b"Memory and borrows" }
+    if i == 3 { return b"Errors and recovery" }
+    if i == 4 { return b"Plan 9 capabilities" }
+    if i == 5 { return b"Verification and proofs" }
+    if i == 6 { return b"Compilation targets" }
+    if i == 7 { return b"Specification" }
+    return b"Getting started"
+}
+
+func Summary(i: usize) -> []u8 {
+    if i == 0 { return b"Install Kuda v0.11.0, configure kuda.toml, and build your first zero-alloc binary." }
+    if i == 1 { return b"Native i128 integers, const generics, closures, fused iterators, and portable SIMD." }
+    if i == 2 { return b"Arenas, disjoint mutable slice borrows, scoped view structs, and stack budgets." }
+    if i == 3 { return b"Rich typed error sets, named payload variants, guard, errdefer, and context traces." }
+    if i == 4 { return b"Plan 9 uses rows, kuda.toml capability firewalls, and linear Grant handles." }
+    if i == 5 { return b"Deterministic math, realtime call-graph proofs, v2 receipts, and fusion verification." }
+    if i == 6 { return b"Target c23, wasm32, gopkg, portable, js, ptx, and the self-hosted kudac compiler." }
+    if i == 7 { return b"Grammar invariants, diagnostic catalog counts, embedded stdlib, and v1.0 hold notes." }
+    return b"Kuda v0.11.0 documentation."
+}
+
+func Find(slug: []u8) -> usize {
+    if slug.len == 0 { return 0 }
+    for i in 0..8 {
+        if text.Equal(Slug(i), slug) { return i }
+    }
+    return 0
+}
+
+func esc(fd: i32, data: []u8) -> bool uses /net:rw {
+    var pos: usize = 0
+    while pos < data.len {
+        var end = pos + 384
+        if end > data.len { end = data.len }
+        var buf: [2048]u8
+        let n = web.Escaped(buf[..], 0, data[pos..end])
+        if n > buf.len || !http.SendChunk(fd, buf[0..n]) { return false }
+        pos = end
+    }
+    return true
+}
+
+func code(fd: i32, src: []u8) -> bool uses /net:rw {
+    if !http.SendChunk(fd, b"<pre class=\"code-block\"><code>") { return false }
+    var pos: usize = 0
+    var buf: [2048]u8
+    while pos < src.len {
+        var lineEnd = pos
+        while lineEnd < src.len && src[lineEnd] != 10 && lineEnd - pos < 240 {
+            lineEnd = lineEnd + 1
+        }
+        var next = lineEnd
+        if lineEnd < src.len && src[lineEnd] == 10 {
+            lineEnd = lineEnd + 1
+            next = lineEnd
+        }
+        let n = highlight.Highlight(buf[..], 0, src[pos..lineEnd])
+        if n > buf.len {
+            if !esc(fd, src[pos..lineEnd]) { return false }
+        } else {
+            if !http.SendChunk(fd, buf[0..n]) { return false }
+        }
+        pos = next
+    }
+    return http.SendChunk(fd, b"</code></pre>")
+}
+
+func p(fd: i32, body: []u8) -> bool uses /net:rw {
+    return http.SendChunk(fd, b"<p>") && http.SendChunk(fd, body) && http.SendChunk(fd, b"</p>")
+}
+
+func h2(fd: i32, heading: []u8) -> bool uses /net:rw {
+    return http.SendChunk(fd, b"<h2>") && http.SendChunk(fd, heading) && http.SendChunk(fd, b"</h2>")
+}
+
+func streamGettingStarted(fd: i32) -> bool uses /net:rw {
+    if !p(fd, b"Kuda compiles <code>.kd</code> source files into static native binaries, freestanding WebAssembly, Go packages, portable cross-builds, minimal browser ES modules, and CUDA PTX kernels from one Typed MIR.") { return false }
+    if !h2(fd, b"Create a project") { return false }
+    if !p(fd, b"A multi-file Kuda project places a <code>kuda.toml</code> manifest at the module root. Flat directories correspond one-to-one with packages, and exported symbols start with an uppercase letter.") { return false }
+    if !code(fd, b"[package]\nname = \"hello_app\"\nversion = \"0.1.0\"\nedition = \"2026\"\n\n[targets]\nenabled = [\"c23\", \"wasm32\"]\n\n[capabilities]\nallow = [\"/clock:ro\"]\n") { return false }
+    if !h2(fd, b"Write and build your first file") { return false }
+    if !p(fd, b"Compile-time <code>@wire</code> layouts verify exact byte sizes and endianness before emitting machine code. Functions without a <code>uses</code> clause are pure.") { return false }
+    if !code(fd, b"pkg hello_cell\n\n@wire(size = 24, align = 4)\nstruct GsxmHeader {\n    magic: u32le = 0x4d585347,\n    version: u16le = 1,\n    opcode: u16le,\n    request_id: u32le,\n    payload_size: u32le,\n    status: i32le,\n    flags: u32le,\n}\n\n@assert_fact(allocates == none)\nfunc main() -> i32 {\n    let hdr = GsxmHeader.{opcode: 3, request_id: 7, status: 0, flags: 1}\n    if hdr.magic != 0x4d585347 { return 1 }\n    return 0\n}\n") { return false }
+    if !h2(fd, b"Common CLI workflow") { return false }
+    if !http.SendChunk(fd, b"<ul><li><code>kuda doctor</code> probes your C23 compiler, cells sandbox, Vulkan, naga, and embedded stdlib.</li><li><code>kuda check .</code> runs fast type, borrow, and capability verification using <code>.kuda/cache/</code>.</li><li><code>kuda fmt</code> applies canonical formatting with zero configuration flags.</li><li><code>kuda build --target=c23 -o dist/app .</code> emits a static binary (<code>hello_cell.kd</code> links to 1,280 B).</li></ul>") { return false }
+    return true
+}
+
+func streamLanguage(fd: i32) -> bool uses /net:rw {
+    if !p(fd, b"Kuda v0.11.0 pairs a clean-break Swift and Go surface with Waves 3 and 4 type-system features: native 128-bit integers, const generics, portable SIMD, zero-allocation closures, and fused iterators.") { return false }
+    if !h2(fd, b"Native 128-bit integers") { return false }
+    if !p(fd, b"<code>i128</code> and <code>u128</code> operate across all five execution backends and <code>emit/abi</code>, accompanied by <code>mul_hi</code> and <code>mul_wide</code> intrinsics for exact wide arithmetic.") { return false }
+    if !code(fd, b"func DivMaxBy3() -> u64 {\n    let m: u128 = 0xffffffffffffffffffffffffffffffffu128\n    let q: u128 = m / 3u128\n    return q as u64\n}\n") { return false }
+    if !h2(fd, b"Const generics and fixed collections") { return false }
+    if !p(fd, b"Parameterize structs and receiver methods by compile-time integers using <code>&lt;T, const N: usize&gt;</code>. Arithmetic array dimensions, <code>@requires</code> const bounds, and canonical monomorphization support zero-alloc <code>ArrayVec</code>, <code>Ring</code>, <code>BitSet</code>, and <code>SmallVec</code>.") { return false }
+    if !code(fd, b"@requires(N >= 1)\nstruct ArrayVec<T, const N: usize> {\n    data: [N]T,\n    len: u32,\n}\n\nfunc (v: &mut ArrayVec<T, N>) push(val: T) -> bool {\n    if v.len >= (N as u32) { return false }\n    v.data[v.len as usize] = val\n    v.len = v.len + 1u32\n    return true\n}\n") { return false }
+    if !h2(fd, b"Closures, fused iterators, and tuples") { return false }
+    if !p(fd, b"Non-escaping closures and iterator chains (<code>iter</code>, <code>map</code>, <code>filter</code>, <code>fold</code>, <code>reduce</code>, <code>sum</code>, <code>any</code>, <code>all</code>, <code>find</code>) lower into single allocation-free loops before backends run. Tuple destructuring works in <code>let (a, b) = ...</code> and <code>for (k, v) in ...</code>.") { return false }
+    if !code(fd, b"@prove_fused\n@budget(stack = 32KiB, alloc = 0)\nfunc Total(xs: []i64, bias: i64) -> i64 {\n    return xs.iter().map(|x| x + bias).filter(|x| x > 3i64).sum()\n}\n") { return false }
+    if !h2(fd, b"Portable SIMD vectors") { return false }
+    if !p(fd, b"<code>Vec&lt;T, N&gt;</code> and <code>Mask&lt;N&gt;</code> express data-parallel lanes with ordered horizontal reductions, masked selection, and saturating integer operations. Select hardware extensions with <code>--simd</code> or keep portable scalar fallbacks.") { return false }
+    if !code(fd, b"func Dot4(a: Vec<f32, 4>, b: Vec<f32, 4>) -> f32 {\n    return simd.reduce_add(a * b)\n}\n") { return false }
+    return true
+}
+
+func streamMemory(fd: i32) -> bool uses /net:rw {
+    if !p(fd, b"Kuda provides deterministic memory safety without a tracing garbage collector and without lifetime annotations in function signatures. Ownership combines pure values, linear move-only handles, lexical arenas, slab indices, and second-class borrowed views.") { return false }
+    if !h2(fd, b"Disjoint mutable slice borrows") { return false }
+    if !p(fd, b"Split a mutable buffer into non-overlapping halves with <code>split_at_mut</code> or assert disjointness with <code>restrict</code>. The checker prevents aliased mutable borrows without requiring explicit lifetime variables.") { return false }
+    if !code(fd, b"func Partition(buf: []mut u8, mid: usize) -> usize {\n    let (left, right) = buf.split_at_mut(mid)\n    for i in 0..left.len { left[i] = 1u8 }\n    for i in 0..right.len { right[i] = 2u8 }\n    return left.len + right.len\n}\n") { return false }
+    if !h2(fd, b"Lexical arenas and view structs") { return false }
+    if !p(fd, b"Scoped <code>arena</code> blocks allocate sequentially from a fixed caller buffer and rewind in one instruction on exit. Borrowed <code>view</code> structs group references for passing structured slices down call stacks without copying.") { return false }
+    if !h2(fd, b"Fiber stack budgets") { return false }
+    if !p(fd, b"Pure M:N fibers default to a <code>4 KiB</code> stack with canary checking inside <code>kd_fiber_suspend</code>. When a program uses durable <code>fs.*</code> or <code>net.*</code> primitives, Kuda raises the default stack to <code>32 KiB</code> automatically. Annotate hot paths with <code>@budget(stack = 32KiB, alloc = 0)</code> to enforce zero heap usage.") { return false }
+    if !http.SendChunk(fd, b"<ul><li><code>hello_cell.kd</code> static ELF size: <strong>1,280 B</strong> with <code>zero_alloc=true</code>.</li><li>Fixed <code>[N]T</code> arrays can be returned by value cleanly without heap boxing.</li><li>Chunked HTTP streaming lets web servers emit large HTML pages from 4 KiB stack buffers.</li></ul>") { return false }
+    return true
+}
+
+func streamErrors(fd: i32) -> bool uses /net:rw {
+    if !p(fd, b"Errors in Kuda are explicit, unboxed values carried in the return type. There are no hidden exceptions and no stack unwinding tables.") { return false }
+    if !h2(fd, b"Typed error sets and named variants") { return false }
+    if !p(fd, b"Use <code>!T</code> for compact errno results or <code>T ! (A | B)</code> for canonicalized typed error unions. Error enums may carry named payload fields, and propagation via <code>?</code> widens compatible error sets automatically.") { return false }
+    if !code(fd, b"enum ParseError {\n    InvalidByte { offset: u32, byte: u8 }\n    EmptyInput\n}\n\nfunc ParseHead(data: []u8) -> u8 ! ParseError {\n    guard data.len > 0 else {\n        fail ParseError.EmptyInput\n    }\n    guard data[0] == 0x4bu8 else {\n        fail ParseError.InvalidByte.{offset: 0u32, byte: data[0]}\n    }\n    return data[0]\n}\n") { return false }
+    if !h2(fd, b"guard, errdefer, and context traces") { return false }
+    if !p(fd, b"<code>guard cond else { ... }</code> requires a diverging branch and keeps the happy path unindented. <code>errdefer</code> runs cleanup exclusively on error exits, keeping LIFO ordering alongside <code>defer</code>. Caller-buffered <code>.context()</code> traces enrich diagnostics without allocating and are stripped automatically under <code>@realtime</code>.") { return false }
+    return true
+}
+
+func streamCapabilities(fd: i32) -> bool uses /net:rw {
+    if !p(fd, b"Inspired by Plan 9, Kuda functions possess zero ambient authority. Every external effect is declared in the <code>uses</code> row and audited against the project allowlist in <code>kuda.toml</code>.") { return false }
+    if !h2(fd, b"Namespace allowlists and audits") { return false }
+    if !p(fd, b"Declare permitted mounts under <code>[capabilities] allow</code> in <code>kuda.toml</code>. Exceeding the manifest fails with diagnostic <code>KD4202</code>. Use <code>kuda audit</code> and <code>kuda.lock</code> v2 to inspect capability changes across dependencies.") { return false }
+    if !h2(fd, b"Typed capability interfaces and Grant handles") { return false }
+    if !p(fd, b"Kuda v0.11.0 adds typed <code>capability</code> interfaces bound to schema entries via <code>@entry</code>. Opening an entry returns a linear 8-byte generational <code>Grant&lt;Schema, Interface&gt;</code> handle stored in a fixed 256-entry table outside fiber stacks.") { return false }
+    if !code(fd, b"capability ReadWriteSamples {\n    read(dst: []mut u8) -> !usize\n    write(src: []u8) -> !usize\n}\n\ncapability ReadSamples {\n    read(dst: []mut u8) -> !usize\n}\n\n@budget(stack = 32KiB, alloc = 0)\nfunc ReadAttenuated(dst: []mut u8) -> !usize uses /samples/pcm:rw {\n    let parent = Samples_open_pcm_as_ReadWriteSamples()?\n    let ro: Grant<Samples, ReadSamples> = delegate(&parent)?\n    let n = ro.read(dst)?\n    clunk(ro)\n    revoke(&parent)\n    clunk(parent)\n    return n\n}\n") { return false }
+    if !http.SendChunk(fd, b"<ul><li><strong>Strict attenuation</strong>: delegate narrows <code>rw</code> to <code>ro</code> and rejects re-escalation (<code>KD4212</code>).</li><li><strong>Transitive revocation</strong>: revoking a parent invalidates every descendant while leaving siblings intact.</li><li><strong>Stale-generation safety</strong>: recycling a table slot bumps its generation counter and fails closed on stale handles.</li></ul>") { return false }
+    return true
+}
+
+func streamVerification(fd: i32) -> bool uses /net:rw {
+    if !p(fd, b"Pure functions (empty <code>uses</code> row) map directly onto mathematical functions, allowing Kuda to discharge bounds, contract, realtime, determinism, and loop-fusion proofs during compilation.") { return false }
+    if !h2(fd, b"Deterministic math and realtime checks") { return false }
+    if !p(fd, b"All 93 functions in <code>stdlib/math.kd</code> carry <code>@deterministic</code> and avoid ambient <code>libm</code> dependencies. The <code>@realtime</code> call-graph verifier runs during both <code>kuda build</code> and <code>kuda verify</code>, rejecting allocation, blocking I/O, and context tracing.") { return false }
+    if !code(fd, b"@deterministic\n@budget(stack = 4KiB, alloc = 0)\nfunc Decay(dt: f64) -> f64 {\n    return math.ExpF64(-2.0 * dt)\n}\n\n@deterministic\n@realtime(max_stack = 4KiB, alloc = 0)\nfunc EulerStep(pos: f64, vel: f64, dt: f64) -> f64 {\n    return (pos + vel * dt) * (1.0 - 2.0 * dt)\n}\n") { return false }
+    if !h2(fd, b"Explain mode, v2 receipts, and fusion proofs") { return false }
+    if !p(fd, b"Pass <code>--explain</code> to inspect loop decisions and emitted facts. Sealed <code>v2</code> receipts normalize paths for byte-identical builds across clean environments. The independent <code>verify/fusion.go</code> pass validates fused loops (<code>KD3401</code>, <code>KD8101</code>, <code>KD8102</code>) without trusting the optimizer.") { return false }
+    if !http.SendChunk(fd, b"<ul><li><code>kuda build --explain --instrument=counts --receipt</code> emits saturating worker-local loop counters.</li><li><code>kuda verify --fusion</code> independently checks every <code>@prove_fused</code> loop proof.</li><li><code>kuda verify --emit-tla --emit-lean</code> exports finite-state and pure function obligations.</li></ul>") { return false }
+    return true
+}
+
+func streamTargets(fd: i32) -> bool uses /net:rw {
+    if !p(fd, b"One checked Typed MIR (<code>ir/</code>) drives six code-generation targets plus the self-hosted <code>kudac</code> compiler, ensuring consistent semantics verified by cross-engine parity suites.") { return false }
+    if !http.SendChunk(fd, b"<div class=\"data-table-wrap\"><table class=\"data-table\"><thead><tr><th>Target</th><th>Package</th><th>Highlights</th></tr></thead><tbody><tr><td>c23</td><td>emit/c23</td><td>GNU23 C for ftlc, zig cc, clang, and gcc; 6 native targets; M:N fibers with Linux epoll netpoll; 1,280 B hello_cell ELF.</td></tr><tr><td>wasm32</td><td>emit/wasm32</td><td>Freestanding WebAssembly with simd128; zero WASI, libc, or TinyGo runtime.</td></tr><tr><td>gopkg</td><td>emit/gopkg</td><td>CGO_ENABLED=0 Go package with NOSPLIT Plan 9 assembly leaves and a pure-Go twin for race detection.</td></tr><tr><td>portable</td><td>emit/portable</td><td>Zero-C cross-builds across 9 platforms including Linux, macOS, Windows, FreeBSD, Plan 9, and wasip1.</td></tr><tr><td>js</td><td>emit/js</td><td>Zero hand-written .js files: minified MIR boot.js (8,161 B raw, 3,787 B gz-9) plus lazy KGPU v2 gpu.js (10,989 B raw, 4,607 B gz-9).</td></tr><tr><td>ptx</td><td>emit/ptx</td><td>CUDA PTX kernels (sm_90 and sm_120) for parallel loops, reductions, bfloat16, argmax, and warp top-k.</td></tr></tbody></table></div>") { return false }
+    if !h2(fd, b"Self-hosted kudac compiler") { return false }
+    if !p(fd, b"<code>kudac</code> compiles Kuda using Kuda itself with 33/33 CLI parity against the Go compiler, native executable backends, LSP, and MCP servers.") { return false }
+    return true
+}
+
+func streamSpec(fd: i32) -> bool uses /net:rw {
+    if !p(fd, b"Kuda v0.11.0 is governed by strict grammar, layout, diagnostic, and binary-size invariants verified continuously against all execution engines.") { return false }
+    if !h2(fd, b"Verified v0.11.0 invariants") { return false }
+    if !http.SendChunk(fd, b"<ul class=\"quiet-list\"><li><strong>grammar/kuda.bin</strong><span>30,880 B, 1,295 states, 350 symbols, 0 conflicts</span></li><li><strong>Diagnostic catalog</strong><span>155 KDxxxx entries with valid GoodExample</span></li><li><strong>hello_cell.kd</strong><span>1,280 B static ELF, zero_alloc=true</span></li><li><strong>Cache schema</strong><span>kuda.buildcache.v7 (content-addressed GOB)</span></li><li><strong>boot.js (MIR core)</strong><span>8,161 B raw, 3,787 B gzip-9</span></li><li><strong>gpu.js (lazy KGPU v2)</strong><span>10,989 B raw, 4,607 B gzip-9</span></li><li><strong>External scanner tokens</strong><span>0 (pure GLR=0 parse tables)</span></li><li><strong>Visibility keyword</strong><span>None (pure Go capitalization)</span></li></ul>") { return false }
+    if !h2(fd, b"Embedded modules") { return false }
+    if !p(fd, b"Sixteen core modules ship embedded under <code>std.*</code>: <code>collections</code>, <code>core</code>, <code>crypto</code>, <code>decimal</code>, <code>json</code>, <code>math</code>, <code>math3d</code>, <code>path</code>, <code>plan9</code>, <code>pqc</code>, <code>sci</code>, <code>sort</code>, <code>task</code>, <code>text</code>, <code>time</code>, and <code>wire</code>.") { return false }
+    if !p(fd, b"Seven application modules ship embedded under <code>x.*</code>: <code>media</code>, <code>netplay</code>, <code>scene3d</code>, <code>slides</code>, <code>textlayout</code>, <code>turboquant</code>, and <code>web</code>.") { return false }
+    if !h2(fd, b"Release status") { return false }
+    if !p(fd, b"Kuda v0.11.0 is tagged and published while <code>v1.0.0</code> remains explicitly held until external production usage and maintainer sign-off.") { return false }
+    return true
+}
+
+func StreamBody(fd: i32, idx: usize) -> bool uses /net:rw {
+    if idx == 1 { return streamLanguage(fd) }
+    if idx == 2 { return streamMemory(fd) }
+    if idx == 3 { return streamErrors(fd) }
+    if idx == 4 { return streamCapabilities(fd) }
+    if idx == 5 { return streamVerification(fd) }
+    if idx == 6 { return streamTargets(fd) }
+    if idx == 7 { return streamSpec(fd) }
+    return streamGettingStarted(fd)
+}
