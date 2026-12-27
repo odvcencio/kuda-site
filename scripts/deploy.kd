@@ -52,12 +52,36 @@ func main() -> i32 uses /proc:exec, /fs:rw, /io/stdout:wo {
     if runStep("Build freestanding client.wasm", kudaBin, wasmArgs[..], dryRun) != 0 { return 5 }
 
     var stageArgs: [2]str = ["-p", "/tmp/kuda-site-docker-ctx/bin"]
-    if runStep("Stage Docker build context", "/bin/mkdir", stageArgs[..], dryRun) != 0 { return 6 }
+    if runStep("Stage Docker context dirs", "/bin/mkdir", stageArgs[..], dryRun) != 0 { return 6 }
 
-    var dockerBuildArgs: [6]str = ["build", "-t", "harbor.draco.quest/orchard/kuda-site:latest", "-f", "Dockerfile", "/tmp/kuda-site-docker-ctx"]
+    var stageDistArgs: [4]str = ["-p", "/tmp/kuda-site-docker-ctx/dist", "/tmp/kuda-site-docker-ctx/public", "/tmp/kuda-site-docker-ctx/assets"]
+    if runStep("Stage Docker dirs", "/bin/mkdir", stageDistArgs[..], dryRun) != 0 { return 6 }
+
+    var cpSiteArgs: [2]str = ["dist/kuda-site", "/tmp/kuda-site-docker-ctx/kuda-site"]
+    if runStep("Copy kuda-site binary", "/bin/cp", cpSiteArgs[..], dryRun) != 0 { return 6 }
+
+    var cpKudaArgs: [2]str = [kudaBin, "/tmp/kuda-site-docker-ctx/bin/kuda"]
+    if runStep("Copy kuda compiler", "/bin/cp", cpKudaArgs[..], dryRun) != 0 { return 6 }
+
+    var cpFtlcArgs: [2]str = ["/home/draco/.local/bin/ftlc", "/tmp/kuda-site-docker-ctx/bin/ftlc"]
+    if runStep("Copy ftlc backend", "/bin/cp", cpFtlcArgs[..], dryRun) != 0 { return 6 }
+
+    var cpBootArgs: [2]str = ["../shimu/dist/boot.js", "/tmp/kuda-site-docker-ctx/dist/boot.js"]
+    if runStep("Copy shimu boot.js", "/bin/cp", cpBootArgs[..], dryRun) != 0 { return 6 }
+
+    var cpWasmArgs: [2]str = ["dist/client.wasm", "/tmp/kuda-site-docker-ctx/dist/client.wasm"]
+    if runStep("Copy client.wasm", "/bin/cp", cpWasmArgs[..], dryRun) != 0 { return 6 }
+
+    var cpPubArgs: [3]str = ["-a", "public/.", "/tmp/kuda-site-docker-ctx/public"]
+    if runStep("Copy public assets", "/bin/cp", cpPubArgs[..], dryRun) != 0 { return 6 }
+
+    var cpAssetsArgs: [3]str = ["-a", "assets/.", "/tmp/kuda-site-docker-ctx/assets"]
+    if runStep("Copy brand and grammar assets", "/bin/cp", cpAssetsArgs[..], dryRun) != 0 { return 6 }
+
+    var dockerBuildArgs: [6]str = ["build", "-t", "harbor.draco.quest/orchard/kuda-site:v2", "-f", "Dockerfile", "/tmp/kuda-site-docker-ctx"]
     if runStep("Build container image", "/usr/bin/docker", dockerBuildArgs[..], dryRun) != 0 { return 7 }
 
-    var dockerPushArgs: [2]str = ["push", "harbor.draco.quest/orchard/kuda-site:latest"]
+    var dockerPushArgs: [2]str = ["push", "harbor.draco.quest/orchard/kuda-site:v2"]
     if runStep("Push image to Harbor", "/usr/bin/docker", dockerPushArgs[..], dryRun) != 0 { return 8 }
 
     var applyArgs: [5]str = ["apply", "-n", "m31labs", "-f", "k8s/deployment.yaml"]

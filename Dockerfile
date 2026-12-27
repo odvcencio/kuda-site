@@ -7,12 +7,11 @@ WORKDIR /app
 COPY --chmod=0755 kuda-site /app/kuda-site
 COPY --chmod=0755 bin/kuda /app/bin/kuda
 COPY --chmod=0755 bin/ftlc /app/bin/ftlc
-COPY --chmod=0644 dist/boot.js /app/dist/boot.js
-COPY --chmod=0644 dist/client.wasm /app/dist/client.wasm
+COPY dist /app/dist
 COPY public /app/public
 COPY assets /app/assets
 
-RUN chown -R 10001:10001 /app
+RUN chmod 0755 /app/dist && chown -R 10001:10001 /app
 
 USER 10001:10001
 
