@@ -2,10 +2,10 @@ pkg kuda_site.server
 
 import std.text
 import x.web
-import kor.net.http
-import kor.net.router
-import kor.web.auth
-import kor.web.highlight
+import shimu.net.http
+import shimu.net.router
+import shimu.web.auth
+import shimu.web.highlight
 import kuda_site.presets
 import kuda_site.pages
 

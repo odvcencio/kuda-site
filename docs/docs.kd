@@ -1,7 +1,7 @@
 pkg kuda_site.docs
 
 import std.text
-import kor.net.http
+import shimu.net.http
 
 // All 22 Kuda v0.11.0 chapters compiled to static .rodata HTML at build time
 // via @mdpp_file(...) using gotreesitter + kuda.bin (0 B runtime parsing, 0 B JS).

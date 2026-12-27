@@ -1,6 +1,13 @@
 # Web Applications and `.kdm` Markup
 
-Kuda replaces JSX/TSX, Virtual DOM trees, bundlers, and `node_modules` with **`.kdm` (Kuda Markup)** and the `std/web` / `x.web` packages. Static pages ship **zero bytes of JavaScript**. Interactive `@island` components compile to tiny freestanding `wasm32` modules driven by a minimal Plan 9 `/dom` and `/nav` bridge (`boot.js`) and 24-byte `GSXM` binary DOM patches.
+Kuda replaces JSX/TSX, Virtual DOM trees, bundlers, and `node_modules` with **`.kdm` (Kuda Markup)**, the `x.web` protocol primitives, and **Shimu** (ζ Andromedae · *Tiānshǐmù* 天豕目, "eye of the heavenly pig"), Kuda's pure-Kuda web framework. Static pages ship **zero bytes of JavaScript**. Interactive `@island` components compile to tiny freestanding `wasm32` modules driven by a minimal Plan 9 `/dom` and `/nav` bridge (`boot.js`, `data-shimu-*` attributes, `X-Shimu-Nav` headers) and 24-byte `GSXM` binary DOM patches.
+
+Add Shimu as a local path dependency in `kuda.toml`:
+
+```toml
+[dependencies]
+shimu = { path = "../shimu" }
+```
 
 [[toc]]
 

@@ -18,7 +18,7 @@ const pauseBtn = document.getElementById("ctrl-pause");
 
 let yaw = 0.42;
 let pitch = 0.28;
-let zoom = 5.4;
+let zoom = 6.0;
 let simTime = 0;
 let paused = false;
 let dragging = false;
@@ -148,11 +148,11 @@ function drawCanvas2D(ctx, w, h, ex, finish) {
         if (cull && n[2] < -0.15) continue;
         const depth = (p0[2] + p1[2] + p2[2]) / 3;
         const sx0 = w * 0.5 + (p0[0] / -p0[2]) * fov;
-        const sy0 = h * 0.5 - (p0[1] / -p0[2]) * fov;
+        const sy0 = h * 0.46 - (p0[1] / -p0[2]) * fov;
         const sx1 = w * 0.5 + (p1[0] / -p1[2]) * fov;
-        const sy1 = h * 0.5 - (p1[1] / -p1[2]) * fov;
+        const sy1 = h * 0.46 - (p1[1] / -p1[2]) * fov;
         const sx2 = w * 0.5 + (p2[0] / -p2[2]) * fov;
-        const sy2 = h * 0.5 - (p2[1] / -p2[2]) * fov;
+        const sy2 = h * 0.46 - (p2[1] / -p2[2]) * fov;
         const nl = n[2] < 0 ? [-n[0], -n[1], -n[2]] : n;
         tris.push({
           depth,

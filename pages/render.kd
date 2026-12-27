@@ -2,8 +2,8 @@ pkg kuda_site.pages
 
 import std.text
 import x.web
-import kor.net.http
-import kor.web.highlight
+import shimu.net.http
+import shimu.web.highlight
 import kuda_site.presets
 import kuda_site.docs
 
@@ -114,8 +114,16 @@ func sendDocHead(fd: i32, title: []u8, desc: []u8, activeRoute: usize) -> bool u
     return http.SendChunk(fd, b"<a href=\"https://github.com/odvcencio/kuda\" rel=\"noopener\">GitHub</a></nav></div></header><main>")
 }
 
+func sendShimuMark(fd: i32, cls: []u8) -> bool uses /net:rw {
+    if !http.SendChunk(fd, b"<svg class=\"") { return false }
+    if !http.SendChunk(fd, cls) { return false }
+    return http.SendChunk(fd, b"\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-label=\"Shimu, eye of the heavenly pig\"><path fill=\"#f8fafc\" fill-rule=\"evenodd\" d=\"M13.5 11.5 L25.8 17.5 C28.0 16.5 30.8 16.2 33.4 16.5 L39.6 11.0 L41.8 20.4 C43.2 22.0 44.3 23.8 45.1 25.8 C46.0 27.6 47.4 28.4 49.4 28.6 C52.6 28.9 54.6 31.3 54.4 34.8 C54.2 38.2 52.0 40.2 48.6 40.0 C47.5 39.9 46.5 39.6 45.7 39.0 C43.6 43.2 39.5 45.4 34.4 45.6 C29.4 45.8 24.8 43.7 22.0 39.8 C22.4 45.2 27.0 48.6 34.6 49.0 L39.2 49.2 L37.4 55.6 L32.2 55.4 C20.2 55.0 12.2 47.6 12.2 37.8 C12.2 32.8 14.0 28.6 17.0 25.8 L12.0 12.6 Z M17.2 17.6 L18.6 24.6 L23.0 20.6 Z M38.2 16.6 L36.6 20.6 L39.8 21.8 Z\"/><path fill=\"none\" stroke=\"#070a14\" stroke-width=\"2.2\" stroke-linecap=\"round\" d=\"M45.8 29.8 C43.8 32.2 43.6 36.2 45.4 39.0\"/><path fill=\"none\" stroke=\"#070a14\" stroke-width=\"2.1\" stroke-linecap=\"round\" d=\"M35.0 40.2 C38.4 42.2 42.0 41.8 44.6 40.0\"/><path fill=\"none\" stroke=\"#070a14\" stroke-width=\"2.2\" stroke-linecap=\"round\" d=\"M21.8 33.4 C22.2 39.6 25.6 44.2 31.6 46.2\"/><path fill=\"#070a14\" d=\"M32.4 23.6 C34.8 25.3 36.6 27.0 37.0 28.6 C36.6 30.2 34.8 31.9 32.4 33.6 C30.0 31.9 28.2 30.2 27.8 28.6 C28.2 27.0 30.0 25.3 32.4 23.6 Z\"/><path fill=\"#f5a623\" d=\"M32.4 24.2 L33.6 27.4 L36.8 28.6 L33.6 29.8 L32.4 33.0 L31.2 29.8 L28.0 28.6 L31.2 27.4 Z\"/></svg>")
+}
+
 func sendDocFoot(fd: i32, scriptMode: usize) -> bool uses /net:rw {
-    if !http.SendChunk(fd, b"</main><footer class=\"site-footer\"><div class=\"footer-inner\"><a href=\"/\"><img src=\"/assets/brand/kuda-m31-lockup-dark.svg\" alt=\"Kuda by M31 Labs\" height=\"44\"></a><div class=\"footer-links\"><a href=\"/docs\">Docs</a><a href=\"/docs/spec\">Spec</a><a href=\"/scene3d\">3D</a><a href=\"/playground\">Playground</a><a href=\"https://github.com/odvcencio/kuda\" rel=\"noopener\">GitHub</a></div></div></footer>") { return false }
+    if !http.SendChunk(fd, b"</main><footer class=\"site-footer\"><div class=\"footer-inner\"><div class=\"footer-brand\"><a href=\"/\"><img src=\"/assets/brand/kuda-m31-lockup-dark.svg\" alt=\"Kuda by M31 Labs\" height=\"44\"></a><a class=\"footer-shimu\" href=\"/docs/web-and-kdm\">") { return false }
+    if !sendShimuMark(fd, b"") { return false }
+    if !http.SendChunk(fd, b"<span>Built in Kuda with Shimu · ζ Andromedae</span></a></div><div class=\"footer-links\"><a href=\"/docs\">Docs</a><a href=\"/docs/spec\">Spec</a><a href=\"/scene3d\">3D</a><a href=\"/playground\">Playground</a><a href=\"https://github.com/odvcencio/kuda\" rel=\"noopener\">GitHub</a></div></div></footer>") { return false }
     if scriptMode == 1 {
         if !http.SendChunk(fd, b"<script src=\"/play-editor.js\" defer></script>") { return false }
     } else if scriptMode == 2 {
@@ -145,7 +153,9 @@ func SendLanding(fd: i32) -> bool uses /net:rw {
     if !sendHomeCodeWindow(fd, b"verify.kd", 3, b"feature-code") { return false }
     if !http.SendChunk(fd, b"</div></section>") { return false }
 
-    if !http.SendChunk(fd, b"<section class=\"band\"><div class=\"band-head\"><h2>Freestanding WebGPU 3D from zero-import WebAssembly</h2><p>Inspect an interactive 3D constellation driven entirely by a 54 KiB Kuda WebAssembly module encoding KGPU v2 binary frames with zero host imports, replayed by Kuda's pure-MIR gpu.js runtime.</p><a class=\"text-link\" href=\"/scene3d\">Open the interactive 3D scene</a></div></section>") { return false }
+    if !http.SendChunk(fd, b"<section class=\"band\"><div class=\"showcase-pair\"><div class=\"showcase-item\"><div class=\"shimu-heading\">") { return false }
+    if !sendShimuMark(fd, b"shimu-mark") { return false }
+    if !http.SendChunk(fd, b"<h2>Built with Shimu</h2></div><p>Kuda's pure-Kuda web framework, named after ζ Andromedae (Tiānshǐmù, eye of the heavenly pig). Zero-alloc routing, chunked SSR, CSRF actions, and 0 B client JS by default.</p><a class=\"text-link\" href=\"/docs/web-and-kdm\">Meet Shimu and KDM</a></div><div class=\"showcase-item\"><h2>Freestanding WebGPU 3D</h2><p>Inspect an interactive 3D constellation driven by a 54 KiB Kuda WebAssembly module encoding KGPU v2 binary frames with zero host imports, replayed by Kuda's pure-MIR gpu.js runtime.</p><a class=\"text-link\" href=\"/scene3d\">Open the interactive 3D scene</a></div></div></section>") { return false }
 
     if !http.SendChunk(fd, b"<section class=\"band\"><div class=\"band-head\"><h2>One Typed MIR, six compilation targets</h2><p>Compile the same checked program to static native binaries, freestanding WebAssembly, pure Go packages, portable cross-builds, minimal browser ES modules, or CUDA PTX kernels.</p></div><div class=\"data-table-wrap\"><table class=\"data-table\"><thead><tr><th>Target</th><th>Backend</th><th>What it emits</th></tr></thead><tbody><tr><td>c23</td><td>emit/c23</td><td>Portable GNU23 C across ftlc, zig cc, clang, and gcc with M:N fibers, Linux epoll netpoll, and 1,280 B static ELFs.</td></tr><tr><td>wasm32</td><td>emit/wasm32</td><td>Freestanding WebAssembly with simd128 and zero WASI or libc imports.</td></tr><tr><td>gopkg</td><td>emit/gopkg</td><td>CGO_ENABLED=0 Go packages pairing Plan 9 assembly leaves with a pure-Go twin for race checks.</td></tr><tr><td>portable</td><td>emit/portable</td><td>Zero-C cross-platform builder across 9 targets including Plan 9, FreeBSD, macOS, Windows, and wasip1.</td></tr><tr><td>js</td><td>emit/js</td><td>Pure MIR ES2022 split runtime: boot.js (3,787 B gzip) plus lazy-loaded KGPU v2 gpu.js (4,607 B gzip).</td></tr><tr><td>ptx</td><td>emit/ptx</td><td>CUDA PTX compute kernels for parallel loops, reductions, bfloat16, argmax, and warp top-k.</td></tr></tbody></table></div></section>") { return false }
 
@@ -186,6 +196,11 @@ func SendDocs(fd: i32, slug: []u8) -> bool uses /net:rw {
         if !http.SendChunk(fd, b"</ul>") { return false }
     }
     if !http.SendChunk(fd, b"</aside><article class=\"docs-article\">") { return false }
+    if idx == 14 {
+        if !http.SendChunk(fd, b"<div class=\"shimu-doc-mark\">") { return false }
+        if !sendShimuMark(fd, b"") { return false }
+        if !http.SendChunk(fd, b"<span>Shimu · ζ Andromedae (Tiānshǐmù 天豕目, eye of the heavenly pig)</span></div>") { return false }
+    }
 
     if !docs.StreamBody(fd, idx) { return false }
 

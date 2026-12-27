@@ -18,7 +18,7 @@ func KudaBin() -> str uses /fs:ro {
         fs.close(f.val)
         return "/app/bin/kuda"
     }
-    return "/home/draco/work/.runtime/kuda-kor-bin"
+    return "/home/draco/work/.runtime/kuda-bin"
 }
 
 func writeSource(path: str, src: []u8) -> bool uses /fs:rw {

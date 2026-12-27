@@ -34,7 +34,7 @@ func main() -> i32 uses /proc:exec, /fs:rw, /io/stdout:wo {
         }
     }
 
-    let kudaBin: str = "/home/draco/work/.runtime/kuda-kor-bin"
+    let kudaBin: str = "/home/draco/work/.runtime/kuda-bin"
 
     var lintArgs: [3]str = ["md", "lint", "docs/content"]
     if runStep("Lint Markdown++ docs", kudaBin, lintArgs[..], dryRun) != 0 { return 1 }

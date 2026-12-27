@@ -119,7 +119,7 @@ kuda build --target=js --browser-runtime -o dist/boot.js
 kuda build --target=js --gpu-runtime -o dist/gpu.js
 ```
 
-`boot.js` never statically imports `gpu.js`. It loads `gpu.js` via dynamic `import()` only when a `[data-kor-scene]` element exists on initial load or arrives during soft navigation. Pages without islands or 3D scenes ship `0 B` of JavaScript.
+`boot.js` never statically imports `gpu.js`. It loads `gpu.js` via dynamic `import()` only when a `[data-shimu-scene]` element exists on initial load or arrives during soft navigation. Pages without islands or 3D scenes ship `0 B` of JavaScript.
 
 :::note
 The `js` target enforces runtime sink guards and Plan 9 `Fid` capability attenuation across `/nav`, `/dom`, and `/gpu`.

@@ -68,7 +68,7 @@ version = "0.1.0"
 edition = "2026"
 
 [dependencies]
-kor = { path = "../kuda-on-rails" }
+shimu = { path = "../shimu" }
 codec = { path = "../codec", caps = ["/fs/data:ro"], pure = false }
 
 [capabilities]
@@ -93,7 +93,7 @@ opt = "O3"
 | `[profile]` | `opt` | Default optimization profile applied to builds |
 
 :::note
-Quoted relative imports are rejected with `KD5003`. Use module-rooted dotted imports such as `import std.math` or `import kor.net.http`, and keep every resolved path inside the module root or declared dependency directories.
+Quoted relative imports are rejected with `KD5003`. Use module-rooted dotted imports such as `import std.math` or `import shimu.net.http`, and keep every resolved path inside the module root or declared dependency directories.
 :::
 
 ## Build the `1,280 B` `hello_cell` Binary
