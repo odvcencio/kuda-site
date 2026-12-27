@@ -9,7 +9,7 @@ struct Preset {
     code: []u8,
 }
 
-func Count() -> usize { return 8 }
+func Count() -> usize { return 9 }
 
 func ID(i: usize) -> []u8 {
     if i == 0 { return b"hello-cell" }
@@ -20,6 +20,7 @@ func ID(i: usize) -> []u8 {
     if i == 5 { return b"portable-simd" }
     if i == 6 { return b"cap-grants" }
     if i == 7 { return b"realtime-math" }
+    if i == 8 { return b"scene3d-wire" }
     return b"hello-cell"
 }
 
@@ -32,11 +33,12 @@ func Label(i: usize) -> []u8 {
     if i == 5 { return b"Portable SIMD Vec<f32, 4>" }
     if i == 6 { return b"Typed Plan 9 Capabilities" }
     if i == 7 { return b"Deterministic Math and @realtime" }
+    if i == 8 { return b"Scene3D KSCN v2 Header" }
     return b"Hello Cell (@wire + budgets)"
 }
 
 func Find(id: []u8) -> usize {
-    for i in 0..8 {
+    for i in 0..9 {
         if text.Equal(ID(i), id) { return i }
     }
     return 0
@@ -63,6 +65,9 @@ func Code(i: usize) -> []u8 {
     }
     if i == 7 {
         return b"pkg realtime_step\n\nimport std.math\n\n@deterministic\n@budget(stack = 4KiB, alloc = 0)\nfunc Decay(dt: f64) -> f64 {\n    return math.ExpF64(-2.0 * dt)\n}\n\n@deterministic\n@realtime(max_stack = 4KiB, alloc = 0)\nfunc EulerStep(pos: f64, vel: f64, dt: f64) -> f64 {\n    return (pos + vel * dt) * (1.0 - 2.0 * dt)\n}\n\nfunc main() -> i32 {\n    if EulerStep(1.0, 0.5, 0.016) <= 0.0 { return 1 }\n    if Decay(0.016) <= 0.0 { return 2 }\n    return 0\n}\n"
+    }
+    if i == 8 {
+        return b"pkg scene3d_wire_demo\n\nimport x.scene3d\n\n@budget(stack = 32KiB, alloc = 0)\nfunc BuildHeader(mut packet: []mut u8, id: u64, epoch: u32) -> usize {\n    let p = scene3d.SceneBeginMeshWire(packet, id, epoch, 3, 1, 3, 3, 3)\n    if p == 0 { return 0 }\n    return scene3d.SceneSealWire(packet, p)\n}\n\nfunc main() -> i32 {\n    var pkt: [256]u8\n    let n = BuildHeader(pkt[..], 1u64, 1u32)\n    if n == 0 { return 1 }\n    return 0\n}\n"
     }
     // Preset 0: Hello Cell
     return b"pkg hello_cell\n\n@wire(size = 24, align = 4)\nstruct GsxmHeader {\n    magic: u32le = 0x4d585347,\n    version: u16le = 1,\n    opcode: u16le,\n    request_id: u32le,\n    payload_size: u32le,\n    status: i32le,\n    flags: u32le,\n}\n\n@assert_fact(allocates == none)\nfunc VerifyBudget(step_time: Duration, frame_mem: Bytes) -> u64 {\n    let total_time: Duration = step_time + 10ms\n    let total_mem: Bytes = frame_mem + 64KiB\n    return total_time.as_u64() + total_mem.as_u64()\n}\n\n@assert_fact(allocates == none)\nfunc VerifyHeader(hdr: GsxmHeader) -> bool {\n    return hdr.magic == 0x4d585347 && hdr.version == 1 && @sizeof(GsxmHeader) == 24\n}\n\n@assert_fact(allocates == none)\nfunc main() -> i32 {\n    let hdr = GsxmHeader.{\n        opcode: 3,\n        request_id: 7,\n        payload_size: 64,\n        status: 0,\n        flags: 1,\n    }\n    if !VerifyHeader(hdr) { return 1 }\n    if VerifyBudget(5ms, 4KiB) == 0u64 { return 2 }\n    return 0\n}\n"

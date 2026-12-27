@@ -1,0 +1,74 @@
+#!/usr/bin/env -S kuda run
+
+// Single-file KudaScript deployment helper for kuda-site -> harbor.draco.quest.
+// Usage:
+//   ./scripts/deploy.kd --dry-run
+//   ./scripts/deploy.kd
+
+func runStep(label: str, bin: str, args: []str, dryRun: bool) -> i32 uses /proc:exec, /io/stdout:wo {
+    println("==> {}", label)
+    if dryRun {
+        println("    [dry-run] {}", bin)
+        return 0
+    }
+    var out: [4096]u8
+    var outLen: usize = 0
+    let res = proc.run(bin, args, b"", out[..], &mut outLen, 120000)
+    if res.err != 0 {
+        println("    error launching {} (errno={})", bin, res.err)
+        return res.err
+    }
+    if outLen > 0 {
+        let preview = str.from_bytes(out[0..outLen])
+        println("{}", preview)
+    }
+    return res.val
+}
+
+func main() -> i32 uses /proc:exec, /fs:rw, /io/stdout:wo {
+    var dryRun = false
+    let argc = os.argc()
+    for i in 1..argc {
+        if os.argv(i) == "--dry-run" {
+            dryRun = true
+        }
+    }
+
+    let kudaBin: str = "/home/draco/work/.runtime/kuda-kor-bin"
+
+    var lintArgs: [3]str = ["md", "lint", "docs/content"]
+    if runStep("Lint Markdown++ docs", kudaBin, lintArgs[..], dryRun) != 0 { return 1 }
+
+    var exArgs: [3]str = ["md", "check-examples", "docs/content"]
+    if runStep("Check Markdown++ Kuda examples", kudaBin, exArgs[..], dryRun) != 0 { return 2 }
+
+    var chkArgs: [3]str = ["check", "--no-cache", "."]
+    if runStep("Check kuda-site project", kudaBin, chkArgs[..], dryRun) != 0 { return 3 }
+
+    var c23Args: [6]str = ["build", "--target=c23", "--no-cache", "-o", "dist/kuda-site", "."]
+    if runStep("Build static kuda-site ELF", kudaBin, c23Args[..], dryRun) != 0 { return 4 }
+
+    var wasmArgs: [6]str = ["build", "--target=wasm32", "--no-cache", "-o", "dist/client.wasm", "scene/client.kd"]
+    if runStep("Build freestanding client.wasm", kudaBin, wasmArgs[..], dryRun) != 0 { return 5 }
+
+    var stageArgs: [2]str = ["-p", "/tmp/kuda-site-docker-ctx/bin"]
+    if runStep("Stage Docker build context", "/bin/mkdir", stageArgs[..], dryRun) != 0 { return 6 }
+
+    var dockerBuildArgs: [6]str = ["build", "-t", "harbor.draco.quest/orchard/kuda-site:latest", "-f", "Dockerfile", "/tmp/kuda-site-docker-ctx"]
+    if runStep("Build container image", "/usr/bin/docker", dockerBuildArgs[..], dryRun) != 0 { return 7 }
+
+    var dockerPushArgs: [2]str = ["push", "harbor.draco.quest/orchard/kuda-site:latest"]
+    if runStep("Push image to Harbor", "/usr/bin/docker", dockerPushArgs[..], dryRun) != 0 { return 8 }
+
+    var applyArgs: [5]str = ["apply", "-n", "m31labs", "-f", "k8s/deployment.yaml"]
+    if runStep("Apply Kubernetes Deployment", "/usr/bin/kubectl", applyArgs[..], dryRun) != 0 { return 9 }
+
+    var rolloutArgs: [6]str = ["rollout", "status", "-n", "m31labs", "deployment/kuda-site", "--timeout=120s"]
+    if runStep("Wait for rollout", "/usr/bin/kubectl", rolloutArgs[..], dryRun) != 0 { return 10 }
+
+    var curlArgs: [2]str = ["-fsS", "https://kuda.m31labs.dev/healthz"]
+    if runStep("Verify live /healthz", "/usr/bin/curl", curlArgs[..], dryRun) != 0 { return 11 }
+
+    println("Deploy pipeline complete.")
+    return 0
+}

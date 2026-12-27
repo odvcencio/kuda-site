@@ -1,0 +1,491 @@
+pkg kuda_scene
+
+import std.math
+import x.scene3d
+
+// Pure-Kuda freestanding WebAssembly 3D scene (0 host imports, zero alloc).
+// Geometry:
+//   Object 1: 20-face faceted icosahedron jewel core (60 verts, 60 u16 indices)
+//   Object 2: Dual 32-segment tilted metallic rings (192 verts, 384 u16 indices)
+//   Object 3: 64 hardware-instanced orbiting constellation shards (24 verts, 24 u16 indices)
+//
+// Encodes real KSCN v2 -> KGPU v2 frames via x.scene3d for dist/gpu.js replay.
+
+var g_state: [4096]u8
+var g_packet: [65536]u8
+var g_frame: [98304]u8
+var g_core_verts: [1920]u8      // 60 * 32 B
+var g_core_idx: [120]u8         // 60 * 2 B
+var g_ring_verts: [8192]u8      // 256 * 32 B (2 rings * 32 segs * 4 verts)
+var g_ring_idx: [768]u8         // 384 * 2 B  (2 rings * 32 segs * 6 idx)
+var g_shard_verts: [768]u8      // 24 * 32 B  (8-face octahedron flat normals)
+var g_shard_idx: [48]u8         // 24 * 2 B
+var g_rows: [5120]u8            // up to 64 * 80 B instance rows
+var g_core_row: [80]u8
+var g_ring_row: [80]u8
+var g_mat: [64]u8
+var g_view: [64]u8
+var g_proj: [64]u8
+var g_epoch: u32
+var g_seq: u64
+var g_frame_len: u32
+var g_geom_ready: bool
+var g_last_preset: i32
+var g_last_finish: i32
+
+func putU32(mut b: []mut u8, off: usize, v: u32) {
+    if off + 4 > b.len { return }
+    b[off] = (v & 255u32) as u8
+    b[off + 1] = ((v >> 8u32) & 255u32) as u8
+    b[off + 2] = ((v >> 16u32) & 255u32) as u8
+    b[off + 3] = ((v >> 24u32) & 255u32) as u8
+}
+
+func putU16(mut b: []mut u8, off: usize, v: u16) {
+    if off + 2 > b.len { return }
+    b[off] = (v & 255u16) as u8
+    b[off + 1] = ((v >> 8u16) & 255u16) as u8
+}
+
+func putF32(mut b: []mut u8, idx: usize, v: f32) {
+    putU32(b, idx * 4, math.f32_bits(v))
+}
+
+func putVert(mut dst: []mut u8, vidx: usize, px: f32, py: f32, pz: f32, nx: f32, ny: f32, nz: f32, u: f32, v: f32) {
+    let base = vidx * 8
+    putF32(dst, base + 0, px)
+    putF32(dst, base + 1, py)
+    putF32(dst, base + 2, pz)
+    putF32(dst, base + 3, nx)
+    putF32(dst, base + 4, ny)
+    putF32(dst, base + 5, nz)
+    putF32(dst, base + 6, u)
+    putF32(dst, base + 7, v)
+}
+
+func matIdentity(mut m: []mut u8) {
+    for i in 0..16 { putF32(m, i, 0.0f32) }
+    putF32(m, 0, 1.0f32)
+    putF32(m, 5, 1.0f32)
+    putF32(m, 10, 1.0f32)
+    putF32(m, 15, 1.0f32)
+}
+
+func matTransform(mut m: []mut u8, sx: f32, sy: f32, sz: f32, rx: f32, ry: f32, tx: f32, ty: f32, tz: f32) {
+    let cx = math.CosF32(rx)
+    let sxr = math.SinF32(rx)
+    let cy = math.CosF32(ry)
+    let syr = math.SinF32(ry)
+    // Column-major R_y * R_x * S + T
+    putF32(m, 0, cy * sx)
+    putF32(m, 1, 0.0f32)
+    putF32(m, 2, -syr * sx)
+    putF32(m, 3, 0.0f32)
+
+    putF32(m, 4, syr * sxr * sy)
+    putF32(m, 5, cx * sy)
+    putF32(m, 6, cy * sxr * sy)
+    putF32(m, 7, 0.0f32)
+
+    putF32(m, 8, syr * cx * sz)
+    putF32(m, 9, -sxr * sz)
+    putF32(m, 10, cy * cx * sz)
+    putF32(m, 11, 0.0f32)
+
+    putF32(m, 12, tx)
+    putF32(m, 13, ty)
+    putF32(m, 14, tz)
+    putF32(m, 15, 1.0f32)
+}
+
+func matPerspective(mut m: []mut u8, fovY: f32, aspect: f32, nearZ: f32, farZ: f32) {
+    for i in 0..16 { putF32(m, i, 0.0f32) }
+    let t = math.SinF32(fovY * 0.5f32) / math.CosF32(fovY * 0.5f32)
+    let f = 1.0f32 / t
+    putF32(m, 0, f / aspect)
+    putF32(m, 5, f)
+    putF32(m, 10, farZ / (nearZ - farZ))
+    putF32(m, 11, -1.0f32)
+    putF32(m, 14, (farZ * nearZ) / (nearZ - farZ))
+}
+
+func sqrtF32(x: f32) -> f32 {
+    if x <= 0.0f32 { return 0.0f32 }
+    var g = x
+    if g < 1.0f32 { g = 1.0f32 }
+    for i in 0..8 {
+        g = 0.5f32 * (g + x / g)
+    }
+    return g
+}
+
+func writeTri(mut vbuf: []mut u8, mut ibuf: []mut u8, tri: usize,
+              ax: f32, ay: f32, az: f32,
+              bx: f32, by: f32, bz: f32,
+              cx: f32, cy: f32, cz: f32) {
+    let ux = bx - ax
+    let uy = by - ay
+    let uz = bz - az
+    let vx = cx - ax
+    let vy = cy - ay
+    let vz = cz - az
+    var nx = uy * vz - uz * vy
+    var ny = uz * vx - ux * vz
+    var nz = ux * vy - uy * vx
+    var sq: f32 = nx * nx + ny * ny + nz * nz
+    if sq > 0.00000001f32 {
+        let nlen: f32 = sqrtF32(sq)
+        let inv: f32 = 1.0f32 / nlen
+        nx = nx * inv
+        ny = ny * inv
+        nz = nz * inv
+    }
+    let vbase = tri * 3
+    putVert(vbuf, vbase + 0, ax, ay, az, nx, ny, nz, 0.0f32, 0.0f32)
+    putVert(vbuf, vbase + 1, bx, by, bz, nx, ny, nz, 1.0f32, 0.0f32)
+    putVert(vbuf, vbase + 2, cx, cy, cz, nx, ny, nz, 0.5f32, 1.0f32)
+    putU16(ibuf, (vbase + 0) * 2, (vbase + 0) as u16)
+    putU16(ibuf, (vbase + 1) * 2, (vbase + 1) as u16)
+    putU16(ibuf, (vbase + 2) * 2, (vbase + 2) as u16)
+}
+
+func icoCoord(idx: usize, axis: usize) -> f32 {
+    // 12 normalized vertices of a regular icosahedron (phi = 1.618034)
+    let a: f32 = 0.5257311f32
+    let b: f32 = 0.8506508f32
+    if idx == 0 { if axis == 0 { return -a } else if axis == 1 { return b } else { return 0.0f32 } }
+    if idx == 1 { if axis == 0 { return a } else if axis == 1 { return b } else { return 0.0f32 } }
+    if idx == 2 { if axis == 0 { return -a } else if axis == 1 { return -b } else { return 0.0f32 } }
+    if idx == 3 { if axis == 0 { return a } else if axis == 1 { return -b } else { return 0.0f32 } }
+    if idx == 4 { if axis == 0 { return 0.0f32 } else if axis == 1 { return -a } else { return b } }
+    if idx == 5 { if axis == 0 { return 0.0f32 } else if axis == 1 { return a } else { return b } }
+    if idx == 6 { if axis == 0 { return 0.0f32 } else if axis == 1 { return -a } else { return -b } }
+    if idx == 7 { if axis == 0 { return 0.0f32 } else if axis == 1 { return a } else { return -b } }
+    if idx == 8 { if axis == 0 { return b } else if axis == 1 { return 0.0f32 } else { return -a } }
+    if idx == 9 { if axis == 0 { return b } else if axis == 1 { return 0.0f32 } else { return a } }
+    if idx == 10 { if axis == 0 { return -b } else if axis == 1 { return 0.0f32 } else { return -a } }
+    if axis == 0 { return -b } else if axis == 1 { return 0.0f32 } else { return a }
+}
+
+func icoFace(f: usize, k: usize) -> usize {
+    if f == 0 { if k == 0 { return 0 } else if k == 1 { return 11 } else { return 5 } }
+    if f == 1 { if k == 0 { return 0 } else if k == 1 { return 5 } else { return 1 } }
+    if f == 2 { if k == 0 { return 0 } else if k == 1 { return 1 } else { return 7 } }
+    if f == 3 { if k == 0 { return 0 } else if k == 1 { return 7 } else { return 10 } }
+    if f == 4 { if k == 0 { return 0 } else if k == 1 { return 10 } else { return 11 } }
+    if f == 5 { if k == 0 { return 1 } else if k == 1 { return 5 } else { return 9 } }
+    if f == 6 { if k == 0 { return 5 } else if k == 1 { return 11 } else { return 4 } }
+    if f == 7 { if k == 0 { return 11 } else if k == 1 { return 10 } else { return 2 } }
+    if f == 8 { if k == 0 { return 10 } else if k == 1 { return 7 } else { return 6 } }
+    if f == 9 { if k == 0 { return 7 } else if k == 1 { return 1 } else { return 8 } }
+    if f == 10 { if k == 0 { return 3 } else if k == 1 { return 9 } else { return 4 } }
+    if f == 11 { if k == 0 { return 3 } else if k == 1 { return 4 } else { return 2 } }
+    if f == 12 { if k == 0 { return 3 } else if k == 1 { return 2 } else { return 6 } }
+    if f == 13 { if k == 0 { return 3 } else if k == 1 { return 6 } else { return 8 } }
+    if f == 14 { if k == 0 { return 3 } else if k == 1 { return 8 } else { return 9 } }
+    if f == 15 { if k == 0 { return 4 } else if k == 1 { return 9 } else { return 5 } }
+    if f == 16 { if k == 0 { return 2 } else if k == 1 { return 4 } else { return 11 } }
+    if f == 17 { if k == 0 { return 6 } else if k == 1 { return 2 } else { return 10 } }
+    if f == 18 { if k == 0 { return 8 } else if k == 1 { return 6 } else { return 7 } }
+    if k == 0 { return 9 } else if k == 1 { return 8 } else { return 1 }
+}
+
+func buildRing(ringIdx: usize, major: f32, halfW: f32, tiltX: f32, tiltZ: f32) {
+    let segs: usize = 32
+    let pi2: f32 = 6.2831853f32
+    let cx = math.CosF32(tiltX)
+    let sx = math.SinF32(tiltX)
+    let cz = math.CosF32(tiltZ)
+    let sz = math.SinF32(tiltZ)
+    let vBaseOff = ringIdx * segs * 4
+    let iBaseOff = ringIdx * segs * 6
+    let inner = major - halfW
+    let outer = major + halfW
+    for s in 0..segs {
+        let a0 = (s as f32) * pi2 / (segs as f32)
+        let a1 = ((s + 1) as f32) * pi2 / (segs as f32)
+        let c0 = math.CosF32(a0)
+        let s0 = math.SinF32(a0)
+        let c1 = math.CosF32(a1)
+        let s1 = math.SinF32(a1)
+        // Normal tilted with ring plane
+        let nx = -sz * cx
+        let ny = cx * cz
+        let nz = sx
+        let vb = vBaseOff + s * 4
+        // Rotate 4 quad vertices by tiltX then tiltZ
+        var px0 = inner * c0
+        var pz0 = inner * s0
+        var py0 = -pz0 * sx
+        pz0 = pz0 * cx
+        putVert(g_ring_verts[..], vb + 0, px0 * cz - py0 * sz, px0 * sz + py0 * cz, pz0, nx, ny, nz, 0.0f32, 0.0f32)
+
+        var px1 = outer * c0
+        var pz1 = outer * s0
+        var py1 = -pz1 * sx
+        pz1 = pz1 * cx
+        putVert(g_ring_verts[..], vb + 1, px1 * cz - py1 * sz, px1 * sz + py1 * cz, pz1, nx, ny, nz, 1.0f32, 0.0f32)
+
+        var px2 = outer * c1
+        var pz2 = outer * s1
+        var py2 = -pz2 * sx
+        pz2 = pz2 * cx
+        putVert(g_ring_verts[..], vb + 2, px2 * cz - py2 * sz, px2 * sz + py2 * cz, pz2, nx, ny, nz, 1.0f32, 1.0f32)
+
+        var px3 = inner * c1
+        var pz3 = inner * s1
+        var py3 = -pz3 * sx
+        pz3 = pz3 * cx
+        putVert(g_ring_verts[..], vb + 3, px3 * cz - py3 * sz, px3 * sz + py3 * cz, pz3, nx, ny, nz, 0.0f32, 1.0f32)
+
+        let ib = iBaseOff + s * 6
+        putU16(g_ring_idx[..], (ib + 0) * 2, (vb + 0) as u16)
+        putU16(g_ring_idx[..], (ib + 1) * 2, (vb + 1) as u16)
+        putU16(g_ring_idx[..], (ib + 2) * 2, (vb + 2) as u16)
+        putU16(g_ring_idx[..], (ib + 3) * 2, (vb + 0) as u16)
+        putU16(g_ring_idx[..], (ib + 4) * 2, (vb + 2) as u16)
+        putU16(g_ring_idx[..], (ib + 5) * 2, (vb + 3) as u16)
+    }
+}
+
+func buildGeometry() {
+    if g_geom_ready { return }
+    let r: f32 = 0.92f32
+    for f in 0..20 {
+        let i0 = icoFace(f, 0)
+        let i1 = icoFace(f, 1)
+        let i2 = icoFace(f, 2)
+        writeTri(g_core_verts[..], g_core_idx[..], f,
+            icoCoord(i0, 0) * r, icoCoord(i0, 1) * r, icoCoord(i0, 2) * r,
+            icoCoord(i1, 0) * r, icoCoord(i1, 1) * r, icoCoord(i1, 2) * r,
+            icoCoord(i2, 0) * r, icoCoord(i2, 1) * r, icoCoord(i2, 2) * r)
+    }
+    buildRing(0, 1.56f32, 0.048f32, 1.18f32, 0.34f32)
+    buildRing(1, 1.94f32, 0.036f32, 0.72f32, -0.56f32)
+    // 8-face diamond octahedron shard
+    let s: f32 = 0.078f32
+    let h: f32 = 0.145f32
+    writeTri(g_shard_verts[..], g_shard_idx[..], 0, 0.0f32, h, 0.0f32, s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, s)
+    writeTri(g_shard_verts[..], g_shard_idx[..], 1, 0.0f32, h, 0.0f32, 0.0f32, 0.0f32, s, -s, 0.0f32, 0.0f32)
+    writeTri(g_shard_verts[..], g_shard_idx[..], 2, 0.0f32, h, 0.0f32, -s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, -s)
+    writeTri(g_shard_verts[..], g_shard_idx[..], 3, 0.0f32, h, 0.0f32, 0.0f32, 0.0f32, -s, s, 0.0f32, 0.0f32)
+    writeTri(g_shard_verts[..], g_shard_idx[..], 4, 0.0f32, -h, 0.0f32, 0.0f32, 0.0f32, s, s, 0.0f32, 0.0f32)
+    writeTri(g_shard_verts[..], g_shard_idx[..], 5, 0.0f32, -h, 0.0f32, -s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, s)
+    writeTri(g_shard_verts[..], g_shard_idx[..], 6, 0.0f32, -h, 0.0f32, 0.0f32, 0.0f32, -s, -s, 0.0f32, 0.0f32)
+    writeTri(g_shard_verts[..], g_shard_idx[..], 7, 0.0f32, -h, 0.0f32, s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, -s)
+    g_geom_ready = true
+}
+
+func fillShards(time: f32, speed: f32, scale: f32, finish: i32, preset: i32) {
+    let pi2: f32 = 6.2831853f32
+    for i in 0..64 {
+        let fi = i as f32
+        let baseAng = fi * pi2 / 64.0f32 + time * speed * (0.28f32 + ((i % 5) as f32) * 0.06f32)
+        var radius = 2.15f32 + math.SinF32(fi * 1.7f32 + time * 0.5f32) * 0.36f32
+        var elev = math.SinF32(fi * 2.3f32 + time * 0.4f32) * 0.85f32
+        if preset == 1 {
+            // Double helix preset
+            radius = 1.65f32 + ((i % 2) as f32) * 0.55f32
+            elev = ((fi / 64.0f32) - 0.5f32) * 2.6f32
+        } else if preset == 2 {
+            // Planar halo preset
+            radius = 2.35f32 + ((i % 4) as f32) * 0.14f32
+            elev = math.SinF32(baseAng * 3.0f32) * 0.18f32
+        }
+        let tx = math.CosF32(baseAng) * radius * scale
+        let tz = math.SinF32(baseAng) * radius * scale
+        let ty = elev * scale
+        let sc = (0.65f32 + 0.55f32 * (0.5f32 + 0.5f32 * math.SinF32(fi * 3.1f32))) * scale
+        let base = i * 80
+        matTransform(g_rows[base..base + 64], sc, sc, sc, time * speed + fi * 0.3f32, baseAng + fi * 0.5f32, tx, ty, tz)
+        // Kuda amber-gold & indigo-silver palette
+        var cr: f32 = 0.96f32
+        var cg: f32 = 0.68f32
+        var cb: f32 = 0.18f32
+        if i % 3 == 1 {
+            cr = 0.62f32
+            cg = 0.78f32
+            cb = 0.98f32
+        } else if i % 3 == 2 {
+            cr = 0.93f32
+            cg = 0.96f32
+            cb = 0.98f32
+        }
+        if finish == 1 {
+            cr = cr * 0.92f32 + 0.08f32
+            cg = cg * 0.92f32 + 0.08f32
+            cb = cb * 0.92f32 + 0.08f32
+        }
+        putF32(g_rows[base + 64..base + 80], 0, cr)
+        putF32(g_rows[base + 64..base + 80], 1, cg)
+        putF32(g_rows[base + 64..base + 80], 2, cb)
+        putF32(g_rows[base + 64..base + 80], 3, 1.0f32)
+    }
+}
+
+func fillCoreAndRing(time: f32, speed: f32, scale: f32) {
+    matTransform(g_core_row[0..64], scale, scale, scale, time * speed * 0.31f32, time * speed * 0.53f32, 0.0f32, 0.0f32, 0.0f32)
+    putF32(g_core_row[64..80], 0, 0.96f32)
+    putF32(g_core_row[64..80], 1, 0.62f32)
+    putF32(g_core_row[64..80], 2, 0.04f32)
+    putF32(g_core_row[64..80], 3, 1.0f32)
+    matTransform(g_ring_row[0..64], scale, scale, scale, time * speed * 0.14f32, -time * speed * 0.24f32, 0.0f32, 0.0f32, 0.0f32)
+    putF32(g_ring_row[64..80], 0, 0.58f32)
+    putF32(g_ring_row[64..80], 1, 0.64f32)
+    putF32(g_ring_row[64..80], 2, 0.72f32)
+    putF32(g_ring_row[64..80], 3, 1.0f32)
+}
+
+func encodeFrame(time: f32, yaw: f32, pitch: f32, zoom: f32, speed: f32, scale: f32, finish: i32, preset: i32, forceSetup: bool) -> u32 {
+    buildGeometry()
+    let setup = forceSetup || g_epoch == 0 || preset != g_last_preset || finish != g_last_finish
+    g_seq = g_seq + 1u64
+    matTransform(g_view[..], 1.0f32, 1.0f32, 1.0f32, pitch, yaw, 0.0f32, 0.0f32, -zoom)
+    matPerspective(g_proj[..], 0.78f32, 1.6f32, 0.1f32, 40.0f32)
+    matIdentity(g_mat[..])
+    fillCoreAndRing(time, speed, scale)
+    fillShards(time, speed, scale, finish, preset)
+
+    var rough: f32 = 0.24f32
+    var metal: f32 = 0.88f32
+    if finish == 1 {
+        rough = 0.52f32
+        metal = 0.35f32
+    } else if finish == 2 {
+        rough = 0.12f32
+        metal = 0.96f32
+    }
+
+    var p: usize = 0
+    if setup {
+        g_epoch = g_epoch + 1u32
+        g_last_preset = preset
+        g_last_finish = finish
+        p = scene3d.SceneBeginMeshWire(g_packet[..], g_seq, g_epoch, 3, 1, 3, 3, 3)
+        p = scene3d.ScenePutCamera(g_packet[..], p, g_view.as_bytes(), g_proj.as_bytes(), 0)
+        p = scene3d.ScenePutTransform(g_packet[..], p, 1, g_mat.as_bytes())
+        p = scene3d.ScenePutTransform(g_packet[..], p, 2, g_mat.as_bytes())
+        p = scene3d.ScenePutTransform(g_packet[..], p, 3, g_mat.as_bytes())
+        p = scene3d.ScenePutMaterial(g_packet[..], p, 1, 0.96f32, 0.62f32, 0.04f32, 1.0f32, rough, metal, 0)
+        p = scene3d.ScenePutMaterial(g_packet[..], p, 2, 0.58f32, 0.64f32, 0.72f32, 1.0f32, rough, metal, 0)
+        p = scene3d.ScenePutMaterial(g_packet[..], p, 3, 1.0f32, 1.0f32, 1.0f32, 1.0f32, rough, metal, 0)
+        p = scene3d.ScenePutInstances(g_packet[..], p, 1, 0, 1, 1, g_core_row.as_bytes())
+        p = scene3d.ScenePutInstances(g_packet[..], p, 2, 0, 1, 1, g_ring_row.as_bytes())
+        p = scene3d.ScenePutInstances(g_packet[..], p, 3, 0, 64, 1, g_rows.as_bytes())
+        p = scene3d.ScenePutMeshDrawCount(g_packet[..], p, 1, 1)
+        p = scene3d.ScenePutMeshDrawCount(g_packet[..], p, 2, 1)
+        p = scene3d.ScenePutMeshDrawCount(g_packet[..], p, 3, 64)
+        let rgba: [4]u8 = [255u8, 255u8, 255u8, 255u8]
+        p = scene3d.ScenePutMeshSurface(g_packet[..], p, 960, 600, 1, 1, rgba.as_bytes())
+        p = scene3d.ScenePutMesh(g_packet[..], p, 1, g_core_verts.as_bytes(), 0, g_core_idx.as_bytes())
+        p = scene3d.ScenePutMesh(g_packet[..], p, 2, g_ring_verts.as_bytes(), 0, g_ring_idx.as_bytes())
+        p = scene3d.ScenePutMesh(g_packet[..], p, 3, g_shard_verts.as_bytes(), 0, g_shard_idx.as_bytes())
+    } else {
+        p = scene3d.SceneBeginMeshWire(g_packet[..], g_seq, g_epoch, 3, 1, 0, 0, 3)
+        p = scene3d.ScenePutCamera(g_packet[..], p, g_view.as_bytes(), g_proj.as_bytes(), 0)
+        p = scene3d.ScenePutInstances(g_packet[..], p, 1, 0, 1, 1, g_core_row.as_bytes())
+        p = scene3d.ScenePutInstances(g_packet[..], p, 2, 0, 1, 1, g_ring_row.as_bytes())
+        p = scene3d.ScenePutInstances(g_packet[..], p, 3, 0, 64, 1, g_rows.as_bytes())
+    }
+    let sealed = scene3d.SceneSealWire(g_packet[..], p)
+    g_frame_len = scene3d.SceneEncodeMeshFrameV2(g_state[..], g_packet[0..sealed], g_frame[..])
+    return g_frame_len
+}
+
+@export("scene_init")
+func SceneInit(time: f32, yaw: f32, pitch: f32, zoom: f32, speed: f32, scale: f32, finish: i32, preset: i32) -> u32 {
+    return encodeFrame(time, yaw, pitch, zoom, speed, scale, finish, preset, true)
+}
+
+@export("scene_step")
+func SceneStep(time: f32, yaw: f32, pitch: f32, zoom: f32, speed: f32, scale: f32, finish: i32, preset: i32) -> u32 {
+    return encodeFrame(time, yaw, pitch, zoom, speed, scale, finish, preset, false)
+}
+
+@export("scene_frame_byte")
+func FrameByte(idx: usize) -> u32 {
+    if idx >= (g_frame_len as usize) { return 0u32 }
+    return g_frame[idx] as u32
+}
+
+@export("scene_copy_frame")
+func CopyFrame(mut dst: []mut u8) -> u32 {
+    var n = g_frame_len as usize
+    if n > dst.len { n = dst.len }
+    for i in 0..n { dst[i] = g_frame[i] }
+    return n as u32
+}
+
+@export("scene_copy_verts")
+func CopyVerts(obj: i32, mut dst: []mut u8) -> u32 {
+    if obj == 1 {
+        var n = g_core_verts.len
+        if n > dst.len { n = dst.len }
+        for i in 0..n { dst[i] = g_core_verts[i] }
+        return n as u32
+    }
+    if obj == 2 {
+        var n = g_ring_verts.len
+        if n > dst.len { n = dst.len }
+        for i in 0..n { dst[i] = g_ring_verts[i] }
+        return n as u32
+    }
+    var n = g_shard_verts.len
+    if n > dst.len { n = dst.len }
+    for i in 0..n { dst[i] = g_shard_verts[i] }
+    return n as u32
+}
+
+@export("scene_copy_idx")
+func CopyIdx(obj: i32, mut dst: []mut u8) -> u32 {
+    if obj == 1 {
+        var n = g_core_idx.len
+        if n > dst.len { n = dst.len }
+        for i in 0..n { dst[i] = g_core_idx[i] }
+        return n as u32
+    }
+    if obj == 2 {
+        var n = g_ring_idx.len
+        if n > dst.len { n = dst.len }
+        for i in 0..n { dst[i] = g_ring_idx[i] }
+        return n as u32
+    }
+    var n = g_shard_idx.len
+    if n > dst.len { n = dst.len }
+    for i in 0..n { dst[i] = g_shard_idx[i] }
+    return n as u32
+}
+
+@export("scene_copy_instances")
+func CopyInstances(obj: i32, mut dst: []mut u8) -> u32 {
+    if obj == 1 {
+        var n = g_core_row.len
+        if n > dst.len { n = dst.len }
+        for i in 0..n { dst[i] = g_core_row[i] }
+        return n as u32
+    }
+    if obj == 2 {
+        var n = g_ring_row.len
+        if n > dst.len { n = dst.len }
+        for i in 0..n { dst[i] = g_ring_row[i] }
+        return n as u32
+    }
+    var n = g_rows.len
+    if n > dst.len { n = dst.len }
+    for i in 0..n { dst[i] = g_rows[i] }
+    return n as u32
+}
+
+@export("scene_frame_len")
+func FrameLen() -> u32 { return g_frame_len }
+
+@export("scene_instance_count")
+func InstanceCount() -> u32 { return 64u32 }
+
+func main() -> i32 {
+    let n = SceneInit(0.0f32, 0.3f32, 0.2f32, 5.2f32, 1.0f32, 1.0f32, 0, 0)
+    if n == 0 { return 1 }
+    let m = SceneStep(0.016f32, 0.32f32, 0.2f32, 5.2f32, 1.0f32, 1.0f32, 0, 0)
+    if m == 0 { return 2 }
+    return 0
+}

@@ -10,4 +10,4 @@ kor = { path = "../kuda-on-rails" }
 enabled = ["c23"]
 
 [capabilities]
-allow = ["/net:rw", "/fs:rw", "/rand:ro", "/clock:ro", "/proc:exec"]
+allow = ["/net:rw", "/fs:rw", "/rand:ro", "/clock:ro", "/proc:exec", "/io/stdout:wo"]

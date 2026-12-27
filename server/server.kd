@@ -5,24 +5,31 @@ import x.web
 import kor.net.http
 import kor.net.router
 import kor.web.auth
+import kor.web.highlight
 import kuda_site.presets
 import kuda_site.pages
-import kuda_site.docs
+
+var g_hl_out: [16384]u8
 
 func routeTable(method: usize, target: []u8) -> usize {
-    var exact: [12]router.Route
+    var exact: [17]router.Route
     exact[0] = router.Route.{method: 1, path: b"/", endpoint: 1}
     exact[1] = router.Route.{method: 1, path: b"/docs", endpoint: 2}
     exact[2] = router.Route.{method: 1, path: b"/playground", endpoint: 4}
     exact[3] = router.Route.{method: 2, path: b"/__actions/playground", endpoint: 5}
     exact[4] = router.Route.{method: 1, path: b"/healthz", endpoint: 6}
-    exact[5] = router.Route.{method: 1, path: b"/app.css", endpoint: 10}
-    exact[6] = router.Route.{method: 1, path: b"/assets/brand/kuda-mark-transparent-dark.svg", endpoint: 11}
-    exact[7] = router.Route.{method: 1, path: b"/assets/brand/kuda-m31-lockup-dark.svg", endpoint: 12}
-    exact[8] = router.Route.{method: 1, path: b"/assets/brand/kuda-favicon.svg", endpoint: 13}
-    exact[9] = router.Route.{method: 1, path: b"/assets/brand/kuda-social-card.svg", endpoint: 14}
-    exact[10] = router.Route.{method: 1, path: b"/boot.js", endpoint: 15}
-    exact[11] = router.Route.{method: 1, path: b"/gpu.js", endpoint: 16}
+    exact[5] = router.Route.{method: 1, path: b"/scene3d", endpoint: 7}
+    exact[6] = router.Route.{method: 2, path: b"/__actions/highlight", endpoint: 8}
+    exact[7] = router.Route.{method: 1, path: b"/app.css", endpoint: 10}
+    exact[8] = router.Route.{method: 1, path: b"/assets/brand/kuda-mark-transparent-dark.svg", endpoint: 11}
+    exact[9] = router.Route.{method: 1, path: b"/assets/brand/kuda-m31-lockup-dark.svg", endpoint: 12}
+    exact[10] = router.Route.{method: 1, path: b"/assets/brand/kuda-favicon.svg", endpoint: 13}
+    exact[11] = router.Route.{method: 1, path: b"/assets/brand/kuda-social-card.svg", endpoint: 14}
+    exact[12] = router.Route.{method: 1, path: b"/boot.js", endpoint: 15}
+    exact[13] = router.Route.{method: 1, path: b"/gpu.js", endpoint: 16}
+    exact[14] = router.Route.{method: 1, path: b"/client.wasm", endpoint: 17}
+    exact[15] = router.Route.{method: 1, path: b"/scene3d-host.js", endpoint: 18}
+    exact[16] = router.Route.{method: 1, path: b"/play-editor.js", endpoint: 19}
     let m = router.Match(exact[..], method, target)
     if m != 0 { return m }
     var prefixes: [1]router.Route
@@ -119,6 +126,26 @@ func handlePlaygroundPost(fd: i32, kudaBin: str, req: []u8, m: &web.Message, key
     pages.SendPlayground(fd, kudaBin, pidx, srcBuf[0..sn], mode, fresh[..], b"", true, res.ok, res.label, outBuf[0..res.len])
 }
 
+func handleHighlightPost(fd: i32, kudaBin: str, req: []u8, m: &web.Message, keys: &auth.Keys, now: i64) uses /net:rw, /proc:exec {
+    let cookies = web.Header(req, m.headers, b"Cookie")
+    let token = web.Header(req, m.headers, b"X-CSRF-Token")
+    if !auth.Guard(keys, cookies, token, now) {
+        http.SendBytes(fd, 403, b"text/plain", b"Cache-Control: no-store\r\n", b"CSRF denied")
+        return
+    }
+    let body = req[m.body..m.used]
+    if body.len > 8192 {
+        http.SendBytes(fd, 413, b"text/plain", b"Cache-Control: no-store\r\n", b"Source too large")
+        return
+    }
+    let n = highlight.Highlight(kudaBin, "assets/grammar/kuda.bin", body, g_hl_out[..])
+    if n > g_hl_out.len {
+        http.SendBytes(fd, 500, b"text/plain", b"Cache-Control: no-store\r\n", b"Highlight overflow")
+        return
+    }
+    http.SendBytes(fd, 200, b"text/html; charset=utf-8", b"Cache-Control: no-store\r\n", g_hl_out[0..n])
+}
+
 func handleStatic(fd: i32, route: usize) uses /net:rw, /fs:ro {
     var ok = false
     if route == 10 {
@@ -134,7 +161,13 @@ func handleStatic(fd: i32, route: usize) uses /net:rw, /fs:ro {
     } else if route == 15 {
         ok = http.SendStatic(fd, "dist/boot.js", b"text/javascript; charset=utf-8", b"public, max-age=300")
     } else if route == 16 {
-        ok = http.SendStatic(fd, "dist/gpu.js", b"text/javascript; charset=utf-8", b"public, max-age=300")
+        ok = http.SendStatic(fd, "public/gpu.js", b"text/javascript; charset=utf-8", b"public, max-age=300")
+    } else if route == 17 {
+        ok = http.SendStatic(fd, "dist/client.wasm", b"application/wasm", b"public, max-age=300")
+    } else if route == 18 {
+        ok = http.SendStatic(fd, "public/scene3d-host.js", b"text/javascript; charset=utf-8", b"public, max-age=300")
+    } else if route == 19 {
+        ok = http.SendStatic(fd, "public/play-editor.js", b"text/javascript; charset=utf-8", b"public, max-age=300")
     }
     if !ok {
         http.SendBytes(fd, 404, b"text/plain", b"", b"Asset not found")
@@ -163,7 +196,11 @@ func handleClient(fd: i32, kudaBin: str, keys: &auth.Keys, now: i64, playLimit: 
         handlePlaygroundPost(fd, kudaBin, req[0..m.used], &m, keys, now, playLimit)
     } else if route == 6 {
         http.SendBytes(fd, 200, b"text/plain", b"Cache-Control: no-store\r\n", b"ok\n")
-    } else if route >= 10 && route <= 16 {
+    } else if route == 7 {
+        pages.SendScene3D(fd)
+    } else if route == 8 {
+        handleHighlightPost(fd, kudaBin, req[0..m.used], &m, keys, now)
+    } else if route >= 10 && route <= 19 {
         handleStatic(fd, route)
     } else {
         pages.SendNotFound(fd)
@@ -172,9 +209,9 @@ func handleClient(fd: i32, kudaBin: str, keys: &auth.Keys, now: i64, playLimit: 
 
 func Listen(addr: str) -> i32 uses /net:rw, /fs:rw, /clock:ro, /rand:ro, /proc:exec {
     let kudaBin = KudaBin()
-    // Pre-highlight landing and docs Kuda snippets once into static .bss pools.
+    // Pre-highlight landing Kuda snippets once into static .bss pools.
+    // All 22 documentation chapters are pre-rendered into .rodata via @mdpp_file.
     pages.WarmHighlights(kudaBin)
-    docs.WarmHighlights(kudaBin)
 
     var keyBytes: [32]u8
     let rnd = rand.fill(keyBytes[..])
