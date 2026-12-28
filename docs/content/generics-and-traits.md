@@ -186,7 +186,7 @@ import std.collections
 
 @budget(stack = 32KiB, alloc = 0)
 func CollectFour() -> u32 {
-    var v: ArrayVec<u32, 4>
+    var v: collections.ArrayVec<u32, 4>
     let _a = v.push(10u32)
     let _b = v.push(20u32)
     let _c = v.push(30u32)

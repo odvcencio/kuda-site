@@ -112,17 +112,16 @@ In `FilteredEnumerateSum`, the filtered elements `2` and `4` receive indices `0`
 
 ## Tuple Destructuring
 
-Destructure tuples directly in `let` bindings and inside `for` loops:
+Destructure tuples directly in `let` bindings and inside iterator pipelines such as `.zip(...).fold(...)`:
 
 ```kuda
 pkg tuple_destructure
 
 func SplitAndSum(a: []i64, b: []i64) -> i64 {
-    var total: i64 = 0
-    for (x, y) in a.iter().zip(b) {
-        total = total + x + y
-    }
-    return total
+    return a.iter().zip(b).fold(0i64, |acc, p| {
+        let (x, y) = p;
+        acc + x + y
+    })
 }
 ```
 
@@ -176,14 +175,14 @@ kuda verify --fusion app.kd
 Emit deterministic v2 build receipts alongside optional saturating `u64` execution counters:
 
 ```sh
-kuda build --target=c23 --explain --instrument=counts --receipt app.kdreceipt.json -o app.c app.kd
+kuda build --target=bin --explain --instrument=counts --receipt app.kdreceipt.json -o app app.kd
 kuda run --profile-out run.json app.kd
 ```
 
 :::tip
-`CounterAdd` nodes are excluded from `HashLoopBody`, so enabling `--instrument=counts` never invalidates a fusion proof. When instrumentation is disabled, all five backends (`c23`, `wasm32`, `gopkg`, `portable`, `js`) emit zero counter declarations and zero extra instructions.
+`CounterAdd` nodes are excluded from `HashLoopBody`, so enabling `--instrument=counts` never invalidates a fusion proof. When instrumentation is disabled, all five backends (`bin`, `wasm32`, `gopkg`, `portable`, `js`) emit zero counter declarations and zero extra instructions.
 :::
 
 ## Cross-Backend Parity
 
-Every fused pipeline obeys identical evaluation order, short-circuiting, overflow, and capture semantics across `miri`, `c23`, `wasm32`, `gopkg`, `portable`, and `js`. For example, a `1,003`-element workload executed under `--instrument=counts` matches the scalar MIRI interpreter exactly (`loop_entry == 1`, `source_elem == 1003`) with zero counter overflow.
+Every fused pipeline obeys identical evaluation order, short-circuiting, overflow, and capture semantics across `miri`, `bin`, `wasm32`, `gopkg`, `portable`, and `js`. For example, a `1,003`-element workload executed under `--instrument=counts` matches the scalar MIRI interpreter exactly (`loop_entry == 1`, `source_elem == 1003`) with zero counter overflow.

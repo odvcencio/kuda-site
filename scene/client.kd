@@ -3,35 +3,48 @@ pkg kuda_scene
 import std.math
 import x.scene3d
 
-// Pure-Kuda freestanding WebAssembly 3D scene (0 host imports, zero alloc).
-// Geometry:
-//   Object 1: 20-face faceted icosahedron jewel core (60 verts, 60 u16 indices)
-//   Object 2: Dual 32-segment tilted metallic rings (192 verts, 384 u16 indices)
-//   Object 3: 64 hardware-instanced orbiting constellation shards (24 verts, 24 u16 indices)
-//
-// Encodes real KSCN v2 -> KGPU v2 frames via x.scene3d for dist/gpu.js replay.
+// Pure-Kuda freestanding WebAssembly 3D engine (0 host imports, zero alloc).
+// 4 procedural 3D scenes encoded as KSCN v2 -> KGPU v2 via x.scene3d:
+//   0: Andromeda Constellation (icosahedron core + 3 gyro rings + dual spiral arms)
+//   1: Shimu Torus Knot        ((p=2,q=3) knot w/ Frenet normals + dual halos + orbiting prisms)
+//   2: Harmonic Wave Field     (12x12 = 144 instanced wave monoliths + hovering beacon)
+//   3: Double Helix            (intertwined helical strands + base-pair crystal rungs)
 
 var g_state: [4096]u8
 var g_packet: [65536]u8
-var g_frame: [98304]u8
-var g_core_verts: [1920]u8      // 60 * 32 B
-var g_core_idx: [120]u8         // 60 * 2 B
-var g_ring_verts: [8192]u8      // 256 * 32 B (2 rings * 32 segs * 4 verts)
-var g_ring_idx: [768]u8         // 384 * 2 B  (2 rings * 32 segs * 6 idx)
-var g_shard_verts: [768]u8      // 24 * 32 B  (8-face octahedron flat normals)
-var g_shard_idx: [48]u8         // 24 * 2 B
-var g_rows: [5120]u8            // up to 64 * 80 B instance rows
+var g_frame: [65536]u8
+
+var g_core_verts: [16384]u8     // up to 512 verts * 32 B
+var g_core_idx: [6144]u8        // up to 3072 u16 idx (1024 tris)
+var g_ring_verts: [12288]u8     // up to 384 verts * 32 B (3 rings * 32 segs * 4 verts)
+var g_ring_idx: [1152]u8        // up to 576 u16 idx (3 rings * 32 segs * 6 idx)
+var g_shard_verts: [1152]u8     // up to 36 verts * 32 B (12-face prism / 8-face octa)
+var g_shard_idx: [72]u8         // up to 36 u16 idx (12 tris)
+
+var g_rows: [11520]u8           // up to 144 * 80 B instance rows
 var g_core_row: [80]u8
 var g_ring_row: [80]u8
 var g_mat: [64]u8
 var g_view: [64]u8
 var g_proj: [64]u8
+
 var g_epoch: u32
 var g_seq: u64
 var g_frame_len: u32
-var g_geom_ready: bool
-var g_last_preset: i32
-var g_last_finish: i32
+var g_core_vlen: u32
+var g_core_ilen: u32
+var g_ring_vlen: u32
+var g_ring_ilen: u32
+var g_shard_vlen: u32
+var g_shard_ilen: u32
+
+var g_geom_preset: i32 = -1
+var g_last_preset: i32 = -1
+var g_last_finish: i32 = -1
+var g_last_inst: u32 = 0
+var g_inst_count: u32 = 96u32
+var g_pulse: f32 = 0.0f32
+var g_wireframe: i32 = 0
 
 func putU32(mut b: []mut u8, off: usize, v: u32) {
     if off + 4 > b.len { return }
@@ -63,6 +76,22 @@ func putVert(mut dst: []mut u8, vidx: usize, px: f32, py: f32, pz: f32, nx: f32,
     putF32(dst, base + 7, v)
 }
 
+func sqrtF32(x: f32) -> f32 {
+    if x <= 0.0f32 { return 0.0f32 }
+    var g = x
+    if g < 1.0f32 { g = 1.0f32 }
+    for i in 0..8 {
+        g = 0.5f32 * (g + x / g)
+    }
+    return g
+}
+
+func clamp01(x: f32) -> f32 {
+    if x < 0.0f32 { return 0.0f32 }
+    if x > 1.0f32 { return 1.0f32 }
+    return x
+}
+
 func matIdentity(mut m: []mut u8) {
     for i in 0..16 { putF32(m, i, 0.0f32) }
     putF32(m, 0, 1.0f32)
@@ -76,7 +105,6 @@ func matTransform(mut m: []mut u8, sx: f32, sy: f32, sz: f32, rx: f32, ry: f32, 
     let sxr = math.SinF32(rx)
     let cy = math.CosF32(ry)
     let syr = math.SinF32(ry)
-    // Column-major R_y * R_x * S + T
     putF32(m, 0, cy * sx)
     putF32(m, 1, 0.0f32)
     putF32(m, 2, -syr * sx)
@@ -109,16 +137,6 @@ func matPerspective(mut m: []mut u8, fovY: f32, aspect: f32, nearZ: f32, farZ: f
     putF32(m, 14, (farZ * nearZ) / (nearZ - farZ))
 }
 
-func sqrtF32(x: f32) -> f32 {
-    if x <= 0.0f32 { return 0.0f32 }
-    var g = x
-    if g < 1.0f32 { g = 1.0f32 }
-    for i in 0..8 {
-        g = 0.5f32 * (g + x / g)
-    }
-    return g
-}
-
 func writeTri(mut vbuf: []mut u8, mut ibuf: []mut u8, tri: usize,
               ax: f32, ay: f32, az: f32,
               bx: f32, by: f32, bz: f32,
@@ -132,10 +150,9 @@ func writeTri(mut vbuf: []mut u8, mut ibuf: []mut u8, tri: usize,
     var nx = uy * vz - uz * vy
     var ny = uz * vx - ux * vz
     var nz = ux * vy - uy * vx
-    var sq: f32 = nx * nx + ny * ny + nz * nz
+    let sq: f32 = nx * nx + ny * ny + nz * nz
     if sq > 0.00000001f32 {
-        let nlen: f32 = sqrtF32(sq)
-        let inv: f32 = 1.0f32 / nlen
+        let inv: f32 = 1.0f32 / sqrtF32(sq)
         nx = nx * inv
         ny = ny * inv
         nz = nz * inv
@@ -150,7 +167,6 @@ func writeTri(mut vbuf: []mut u8, mut ibuf: []mut u8, tri: usize,
 }
 
 func icoCoord(idx: usize, axis: usize) -> f32 {
-    // 12 normalized vertices of a regular icosahedron (phi = 1.618034)
     let a: f32 = 0.5257311f32
     let b: f32 = 0.8506508f32
     if idx == 0 { if axis == 0 { return -a } else if axis == 1 { return b } else { return 0.0f32 } }
@@ -190,6 +206,148 @@ func icoFace(f: usize, k: usize) -> usize {
     if k == 0 { return 9 } else if k == 1 { return 8 } else { return 1 }
 }
 
+func buildOcta(mut vbuf: []mut u8, mut ibuf: []mut u8, s: f32, h: f32) {
+    writeTri(vbuf, ibuf, 0, 0.0f32, h, 0.0f32, s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, s)
+    writeTri(vbuf, ibuf, 1, 0.0f32, h, 0.0f32, 0.0f32, 0.0f32, s, -s, 0.0f32, 0.0f32)
+    writeTri(vbuf, ibuf, 2, 0.0f32, h, 0.0f32, -s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, -s)
+    writeTri(vbuf, ibuf, 3, 0.0f32, h, 0.0f32, 0.0f32, 0.0f32, -s, s, 0.0f32, 0.0f32)
+    writeTri(vbuf, ibuf, 4, 0.0f32, -h, 0.0f32, 0.0f32, 0.0f32, s, s, 0.0f32, 0.0f32)
+    writeTri(vbuf, ibuf, 5, 0.0f32, -h, 0.0f32, -s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, s)
+    writeTri(vbuf, ibuf, 6, 0.0f32, -h, 0.0f32, 0.0f32, 0.0f32, -s, -s, 0.0f32, 0.0f32)
+    writeTri(vbuf, ibuf, 7, 0.0f32, -h, 0.0f32, s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, -s)
+}
+
+func buildPrismMonolith(mut vbuf: []mut u8, mut ibuf: []mut u8, w: f32, h: f32) {
+    // 12 triangles (36 verts, 36 indices) = flat-shaded box monolith centered at Y=0.
+    // +Z
+    writeTri(vbuf, ibuf, 0, -w, -h, w, w, -h, w, w, h, w)
+    writeTri(vbuf, ibuf, 1, -w, -h, w, w, h, w, -w, h, w)
+    // -Z
+    writeTri(vbuf, ibuf, 2, w, -h, -w, -w, -h, -w, -w, h, -w)
+    writeTri(vbuf, ibuf, 3, w, -h, -w, -w, h, -w, w, h, -w)
+    // +X
+    writeTri(vbuf, ibuf, 4, w, -h, w, w, -h, -w, w, h, -w)
+    writeTri(vbuf, ibuf, 5, w, -h, w, w, h, -w, w, h, w)
+    // -X
+    writeTri(vbuf, ibuf, 6, -w, -h, -w, -w, -h, w, -w, h, w)
+    writeTri(vbuf, ibuf, 7, -w, -h, -w, -w, h, w, -w, h, -w)
+    // +Y top
+    writeTri(vbuf, ibuf, 8, -w, h, w, w, h, w, w, h, -w)
+    writeTri(vbuf, ibuf, 9, -w, h, w, w, h, -w, -w, h, -w)
+    // -Y bottom
+    writeTri(vbuf, ibuf, 10, -w, -h, -w, w, -h, -w, w, -h, w)
+    writeTri(vbuf, ibuf, 11, -w, -h, -w, w, -h, w, -w, -h, w)
+}
+
+func buildIco(radius: f32) {
+    for f in 0..20 {
+        let i0 = icoFace(f, 0)
+        let i1 = icoFace(f, 1)
+        let i2 = icoFace(f, 2)
+        writeTri(g_core_verts[..], g_core_idx[..], f,
+            icoCoord(i0, 0) * radius, icoCoord(i0, 1) * radius, icoCoord(i0, 2) * radius,
+            icoCoord(i1, 0) * radius, icoCoord(i1, 1) * radius, icoCoord(i1, 2) * radius,
+            icoCoord(i2, 0) * radius, icoCoord(i2, 1) * radius, icoCoord(i2, 2) * radius)
+    }
+    g_core_vlen = 1920u32
+    g_core_ilen = 120u32
+}
+
+// Smooth (p=2, q=3) 3D torus knot with analytical Frenet frame normals.
+func knotPos(t: f32, axis: usize) -> f32 {
+    let ct2 = math.CosF32(2.0f32 * t)
+    let st2 = math.SinF32(2.0f32 * t)
+    let ct3 = math.CosF32(3.0f32 * t)
+    let st3 = math.SinF32(3.0f32 * t)
+    let r = 0.92f32 + 0.36f32 * ct3
+    if axis == 0 { return r * ct2 }
+    if axis == 1 { return 0.48f32 * st3 }
+    return r * st2
+}
+
+func buildTorusKnot() {
+    let segs: usize = 64
+    let sides: usize = 8
+    let tubeR: f32 = 0.22f32
+    let pi2: f32 = 6.2831853f32
+    let eps: f32 = 0.008f32
+
+    for i in 0..segs {
+        let t = (i as f32) * pi2 / (segs as f32)
+        let px = knotPos(t, 0)
+        let py = knotPos(t, 1)
+        let pz = knotPos(t, 2)
+        // Tangent via central difference.
+        var tx = knotPos(t + eps, 0) - knotPos(t - eps, 0)
+        var ty = knotPos(t + eps, 1) - knotPos(t - eps, 1)
+        var tz = knotPos(t + eps, 2) - knotPos(t - eps, 2)
+        let tlen = sqrtF32(tx * tx + ty * ty + tz * tz)
+        if tlen > 0.00001f32 {
+            let it = 1.0f32 / tlen
+            tx = tx * it
+            ty = ty * it
+            tz = tz * it
+        }
+        // Normal from curve acceleration, orthonormalized against T.
+        var nx = knotPos(t + eps, 0) - 2.0f32 * px + knotPos(t - eps, 0)
+        var ny = knotPos(t + eps, 1) - 2.0f32 * py + knotPos(t - eps, 1)
+        var nz = knotPos(t + eps, 2) - 2.0f32 * pz + knotPos(t - eps, 2)
+        let dtn = nx * tx + ny * ty + nz * tz
+        nx = nx - tx * dtn
+        ny = ny - ty * dtn
+        nz = nz - tz * dtn
+        let nlen = sqrtF32(nx * nx + ny * ny + nz * nz)
+        if nlen > 0.00001f32 {
+            let inl = 1.0f32 / nlen
+            nx = nx * inl
+            ny = ny * inl
+            nz = nz * inl
+        } else {
+            nx = 0.0f32
+            ny = 1.0f32
+            nz = 0.0f32
+        }
+        // Binormal B = T x N.
+        let bx = ty * nz - tz * ny
+        let by = tz * nx - tx * nz
+        let bz = tx * ny - ty * nx
+        let u = (i as f32) / (segs as f32)
+        for j in 0..sides {
+            let a = (j as f32) * pi2 / (sides as f32)
+            let ca = math.CosF32(a)
+            let sa = math.SinF32(a)
+            let rnx = nx * ca + bx * sa
+            let rny = ny * ca + by * sa
+            let rnz = nz * ca + bz * sa
+            let vidx = i * sides + j
+            putVert(g_core_verts[..], vidx,
+                px + rnx * tubeR, py + rny * tubeR, pz + rnz * tubeR,
+                rnx, rny, rnz, u, (j as f32) / (sides as f32))
+        }
+    }
+
+    var ii: usize = 0
+    for i in 0..segs {
+        let iNext = (i + 1) % segs
+        for j in 0..sides {
+            let jNext = (j + 1) % sides
+            let v00 = (i * sides + j) as u16
+            let v10 = (iNext * sides + j) as u16
+            let v11 = (iNext * sides + jNext) as u16
+            let v01 = (i * sides + jNext) as u16
+            putU16(g_core_idx[..], ii * 2, v00)
+            putU16(g_core_idx[..], (ii + 1) * 2, v10)
+            putU16(g_core_idx[..], (ii + 2) * 2, v11)
+            putU16(g_core_idx[..], (ii + 3) * 2, v00)
+            putU16(g_core_idx[..], (ii + 4) * 2, v11)
+            putU16(g_core_idx[..], (ii + 5) * 2, v01)
+            ii = ii + 6
+        }
+    }
+    g_core_vlen = (segs * sides * 32) as u32 // 16384 B
+    g_core_ilen = (segs * sides * 12) as u32 // 6144 B
+}
+
 func buildRing(ringIdx: usize, major: f32, halfW: f32, tiltX: f32, tiltZ: f32) {
     let segs: usize = 32
     let pi2: f32 = 6.2831853f32
@@ -201,6 +359,9 @@ func buildRing(ringIdx: usize, major: f32, halfW: f32, tiltX: f32, tiltZ: f32) {
     let iBaseOff = ringIdx * segs * 6
     let inner = major - halfW
     let outer = major + halfW
+    let nx = -sz * cx
+    let ny = cx * cz
+    let nz = sx
     for s in 0..segs {
         let a0 = (s as f32) * pi2 / (segs as f32)
         let a1 = ((s + 1) as f32) * pi2 / (segs as f32)
@@ -208,34 +369,26 @@ func buildRing(ringIdx: usize, major: f32, halfW: f32, tiltX: f32, tiltZ: f32) {
         let s0 = math.SinF32(a0)
         let c1 = math.CosF32(a1)
         let s1 = math.SinF32(a1)
-        // Normal tilted with ring plane
-        let nx = -sz * cx
-        let ny = cx * cz
-        let nz = sx
         let vb = vBaseOff + s * 4
-        // Rotate 4 quad vertices by tiltX then tiltZ
-        var px0 = inner * c0
-        var pz0 = inner * s0
-        var py0 = -pz0 * sx
-        pz0 = pz0 * cx
+
+        let px0 = inner * c0
+        let py0 = -(inner * s0) * sx
+        let pz0 = (inner * s0) * cx
         putVert(g_ring_verts[..], vb + 0, px0 * cz - py0 * sz, px0 * sz + py0 * cz, pz0, nx, ny, nz, 0.0f32, 0.0f32)
 
-        var px1 = outer * c0
-        var pz1 = outer * s0
-        var py1 = -pz1 * sx
-        pz1 = pz1 * cx
+        let px1 = outer * c0
+        let py1 = -(outer * s0) * sx
+        let pz1 = (outer * s0) * cx
         putVert(g_ring_verts[..], vb + 1, px1 * cz - py1 * sz, px1 * sz + py1 * cz, pz1, nx, ny, nz, 1.0f32, 0.0f32)
 
-        var px2 = outer * c1
-        var pz2 = outer * s1
-        var py2 = -pz2 * sx
-        pz2 = pz2 * cx
+        let px2 = outer * c1
+        let py2 = -(outer * s1) * sx
+        let pz2 = (outer * s1) * cx
         putVert(g_ring_verts[..], vb + 2, px2 * cz - py2 * sz, px2 * sz + py2 * cz, pz2, nx, ny, nz, 1.0f32, 1.0f32)
 
-        var px3 = inner * c1
-        var pz3 = inner * s1
-        var py3 = -pz3 * sx
-        pz3 = pz3 * cx
+        let px3 = inner * c1
+        let py3 = -(inner * s1) * sx
+        let pz3 = (inner * s1) * cx
         putVert(g_ring_verts[..], vb + 3, px3 * cz - py3 * sz, px3 * sz + py3 * cz, pz3, nx, ny, nz, 0.0f32, 1.0f32)
 
         let ib = iBaseOff + s * 6
@@ -248,74 +401,220 @@ func buildRing(ringIdx: usize, major: f32, halfW: f32, tiltX: f32, tiltZ: f32) {
     }
 }
 
-func buildGeometry() {
-    if g_geom_ready { return }
-    let r: f32 = 0.92f32
-    for f in 0..20 {
-        let i0 = icoFace(f, 0)
-        let i1 = icoFace(f, 1)
-        let i2 = icoFace(f, 2)
-        writeTri(g_core_verts[..], g_core_idx[..], f,
-            icoCoord(i0, 0) * r, icoCoord(i0, 1) * r, icoCoord(i0, 2) * r,
-            icoCoord(i1, 0) * r, icoCoord(i1, 1) * r, icoCoord(i1, 2) * r,
-            icoCoord(i2, 0) * r, icoCoord(i2, 1) * r, icoCoord(i2, 2) * r)
+func buildGeometry(preset: i32) {
+    if g_geom_preset == preset { return }
+    g_geom_preset = preset
+    if preset == 1 {
+        // Scene 1: Shimu Torus Knot + dual pulsing halos + golden octahedron prisms
+        buildTorusKnot()
+        buildRing(0, 1.88f32, 0.040f32, 1.38f32, 0.18f32)
+        buildRing(1, 2.22f32, 0.028f32, 1.05f32, -0.44f32)
+        g_ring_vlen = 8192u32
+        g_ring_ilen = 768u32
+        buildOcta(g_shard_verts[..], g_shard_idx[..], 0.082f32, 0.155f32)
+        g_shard_vlen = 768u32
+        g_shard_ilen = 48u32
+    } else if preset == 2 {
+        // Scene 2: Harmonic Wave Field (hovering beacon + outer horizon ring + monoliths)
+        buildIco(0.42f32)
+        buildRing(0, 2.85f32, 0.038f32, 0.0f32, 0.0f32)
+        g_ring_vlen = 4096u32
+        g_ring_ilen = 384u32
+        buildPrismMonolith(g_shard_verts[..], g_shard_idx[..], 0.115f32, 0.24f32)
+        g_shard_vlen = 1152u32
+        g_shard_ilen = 72u32
+    } else if preset == 3 {
+        // Scene 3: Double Helix (slender axis core + top/bottom rings + luminous base-pair rungs)
+        buildOcta(g_core_verts[..], g_core_idx[..], 0.18f32, 1.65f32)
+        g_core_vlen = 768u32
+        g_core_ilen = 48u32
+        buildRing(0, 1.35f32, 0.036f32, 0.0f32, 0.0f32)
+        buildRing(1, 1.62f32, 0.024f32, 0.28f32, -0.18f32)
+        g_ring_vlen = 8192u32
+        g_ring_ilen = 768u32
+        buildOcta(g_shard_verts[..], g_shard_idx[..], 0.095f32, 0.13f32)
+        g_shard_vlen = 768u32
+        g_shard_ilen = 48u32
+    } else {
+        // Scene 0: Andromeda Constellation (icosahedron core + 3 gyro armillary rings + shards)
+        buildIco(0.86f32)
+        buildRing(0, 1.38f32, 0.044f32, 1.18f32, 0.34f32)
+        buildRing(1, 1.72f32, 0.034f32, 0.72f32, -0.56f32)
+        buildRing(2, 2.06f32, 0.026f32, -0.48f32, 0.88f32)
+        g_ring_vlen = 12288u32
+        g_ring_ilen = 1152u32
+        buildOcta(g_shard_verts[..], g_shard_idx[..], 0.078f32, 0.145f32)
+        g_shard_vlen = 768u32
+        g_shard_ilen = 48u32
     }
-    buildRing(0, 1.56f32, 0.048f32, 1.18f32, 0.34f32)
-    buildRing(1, 1.94f32, 0.036f32, 0.72f32, -0.56f32)
-    // 8-face diamond octahedron shard
-    let s: f32 = 0.078f32
-    let h: f32 = 0.145f32
-    writeTri(g_shard_verts[..], g_shard_idx[..], 0, 0.0f32, h, 0.0f32, s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, s)
-    writeTri(g_shard_verts[..], g_shard_idx[..], 1, 0.0f32, h, 0.0f32, 0.0f32, 0.0f32, s, -s, 0.0f32, 0.0f32)
-    writeTri(g_shard_verts[..], g_shard_idx[..], 2, 0.0f32, h, 0.0f32, -s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, -s)
-    writeTri(g_shard_verts[..], g_shard_idx[..], 3, 0.0f32, h, 0.0f32, 0.0f32, 0.0f32, -s, s, 0.0f32, 0.0f32)
-    writeTri(g_shard_verts[..], g_shard_idx[..], 4, 0.0f32, -h, 0.0f32, 0.0f32, 0.0f32, s, s, 0.0f32, 0.0f32)
-    writeTri(g_shard_verts[..], g_shard_idx[..], 5, 0.0f32, -h, 0.0f32, -s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, s)
-    writeTri(g_shard_verts[..], g_shard_idx[..], 6, 0.0f32, -h, 0.0f32, 0.0f32, 0.0f32, -s, -s, 0.0f32, 0.0f32)
-    writeTri(g_shard_verts[..], g_shard_idx[..], 7, 0.0f32, -h, 0.0f32, s, 0.0f32, 0.0f32, 0.0f32, 0.0f32, -s)
-    g_geom_ready = true
+}
+
+func paletteColor(idx: i32, t: f32, finish: i32, channel: i32) -> f32 {
+    // channel: 0=R, 1=G, 2=B
+    if finish == 1 {
+        // Brushed Titanium
+        if idx % 3 == 0 {
+            if channel == 0 { return 0.78f32 } else if channel == 1 { return 0.83f32 } else { return 0.90f32 }
+        }
+        if idx % 3 == 1 {
+            if channel == 0 { return 0.56f32 } else if channel == 1 { return 0.65f32 } else { return 0.78f32 }
+        }
+        if channel == 0 { return 0.92f32 } else if channel == 1 { return 0.94f32 } else { return 0.97f32 }
+    }
+    if finish == 2 {
+        // Obsidian & Neon
+        if idx % 2 == 0 {
+            if channel == 0 { return 0.12f32 } else if channel == 1 { return 0.92f32 } else { return 0.98f32 }
+        }
+        if channel == 0 { return 0.96f32 } else if channel == 1 { return 0.24f32 } else { return 0.72f32 }
+    }
+    if finish == 3 {
+        // Iridescent Aurora
+        let w = 0.5f32 + 0.5f32 * math.SinF32(t * 2.2f32 + (idx as f32) * 0.21f32)
+        if channel == 0 { return 0.22f32 + 0.72f32 * w }
+        if channel == 1 { return 0.90f32 - 0.34f32 * w }
+        return 0.82f32 + 0.16f32 * (1.0f32 - w)
+    }
+    // Finish 0: Polished Gold & Andromeda Indigo-Silver
+    if idx % 3 == 1 {
+        if channel == 0 { return 0.58f32 } else if channel == 1 { return 0.76f32 } else { return 0.98f32 }
+    }
+    if idx % 3 == 2 {
+        if channel == 0 { return 0.94f32 } else if channel == 1 { return 0.96f32 } else { return 0.99f32 }
+    }
+    if channel == 0 { return 0.97f32 } else if channel == 1 { return 0.68f32 } else { return 0.16f32 }
 }
 
 func fillShards(time: f32, speed: f32, scale: f32, finish: i32, preset: i32) {
     let pi2: f32 = 6.2831853f32
-    for i in 0..64 {
+    let cnt = g_inst_count as usize
+    let pulseAmt = g_pulse
+
+    for i in 0..cnt {
         let fi = i as f32
-        let baseAng = fi * pi2 / 64.0f32 + time * speed * (0.28f32 + ((i % 5) as f32) * 0.06f32)
-        var radius = 2.15f32 + math.SinF32(fi * 1.7f32 + time * 0.5f32) * 0.36f32
-        var elev = math.SinF32(fi * 2.3f32 + time * 0.4f32) * 0.85f32
+        let frac = fi / (cnt as f32)
+        var tx: f32 = 0.0f32
+        var ty: f32 = 0.0f32
+        var tz: f32 = 0.0f32
+        var rx: f32 = time * speed + fi * 0.2f32
+        var ry: f32 = fi * 0.5f32
+        var sx: f32 = 1.0f32
+        var sy: f32 = 1.0f32
+        var sz: f32 = 1.0f32
+        var cr: f32 = paletteColor(i as i32, time, finish, 0)
+        var cg: f32 = paletteColor(i as i32, time, finish, 1)
+        var cb: f32 = paletteColor(i as i32, time, finish, 2)
+
         if preset == 1 {
-            // Double helix preset
-            radius = 1.65f32 + ((i % 2) as f32) * 0.55f32
-            elev = ((fi / 64.0f32) - 0.5f32) * 2.6f32
+            // Shimu Torus Knot: orbiting golden prisms hugging the knot + halos
+            let ang = frac * pi2 + time * speed * 0.45f32
+            let kx = knotPos(ang, 0)
+            let ky = knotPos(ang, 1)
+            let kz = knotPos(ang, 2)
+            let halo = 1.38f32 + 0.18f32 * math.SinF32(fi * 1.9f32 + time * 1.2f32) + pulseAmt * 0.65f32
+            tx = kx * halo * scale
+            ty = ky * halo * scale
+            tz = kz * halo * scale
+            let sc = (0.72f32 + 0.40f32 * (0.5f32 + 0.5f32 * math.SinF32(fi * 2.7f32 + time))) * scale
+            sx = sc
+            sy = sc
+            sz = sc
+            ry = ang * 2.0f32
         } else if preset == 2 {
-            // Planar halo preset
-            radius = 2.35f32 + ((i % 4) as f32) * 0.14f32
-            elev = math.SinF32(baseAng * 3.0f32) * 0.18f32
+            // Harmonic Wave Field: 12x12 grid of rippling crystalline prism monoliths
+            let cols: usize = 12
+            let col = i % cols
+            let row = i / cols
+            let gx = ((col as f32) - 5.5f32) * 0.36f32
+            let gz = ((row as f32) - 5.5f32) * 0.36f32
+            let dist = sqrtF32(gx * gx + gz * gz)
+            let w1 = math.SinF32(dist * 3.1f32 - time * speed * 2.6f32)
+            let w2 = math.CosF32(gx * 2.4f32 + time * speed * 1.3f32) * math.SinF32(gz * 2.2f32 - time * speed * 1.1f32)
+            let ripple = pulseAmt * math.SinF32(dist * 6.5f32 - pulseAmt * 10.0f32) * 1.15f32
+            let wave = clamp01(0.5f32 + 0.32f32 * w1 + 0.24f32 * w2 + ripple * 0.42f32)
+            let height = 0.35f32 + wave * 2.15f32
+            tx = gx * scale
+            tz = gz * scale
+            ty = (-0.95f32 + height * 0.24f32) * scale
+            sx = 0.92f32 * scale
+            sz = 0.92f32 * scale
+            sy = height * scale
+            rx = 0.0f32
+            ry = 0.0f32
+            // Color map: deep cobalt -> electric cyan -> molten amber-gold by height
+            if wave < 0.5f32 {
+                let u = wave * 2.0f32
+                cr = 0.12f32 + 0.10f32 * u
+                cg = 0.26f32 + 0.62f32 * u
+                cb = 0.72f32 + 0.24f32 * u
+            } else {
+                let u = (wave - 0.5f32) * 2.0f32
+                cr = 0.22f32 + 0.76f32 * u
+                cg = 0.88f32 - 0.20f32 * u
+                cb = 0.96f32 - 0.82f32 * u
+            }
+            if finish == 2 {
+                cr = cr * 0.85f32 + 0.15f32
+                cb = cb * 0.95f32 + 0.05f32
+            } else if finish == 1 {
+                let lum = cr * 0.3f32 + cg * 0.55f32 + cb * 0.15f32
+                cr = lum * 0.9f32 + 0.08f32
+                cg = lum * 0.95f32 + 0.05f32
+                cb = lum + 0.06f32
+            }
+        } else if preset == 3 {
+            // Double Helix: dual strands + base-pair rungs with harmonic twist
+            let pair = i / 3
+            let role = i % 3 // 0=strand A, 1=strand B, 2=rung
+            let numPairs = (cnt / 3) as f32
+            let t = (pair as f32) / numPairs
+            let ang = t * pi2 * 2.2f32 + time * speed * 0.85f32 + 0.25f32 * math.SinF32(time * 0.7f32)
+            let elev = (t - 0.5f32) * 3.1f32
+            let rad = 1.05f32 + pulseAmt * 0.55f32 * math.SinF32(t * 3.14159f32)
+            if role == 0 {
+                tx = math.CosF32(ang) * rad * scale
+                tz = math.SinF32(ang) * rad * scale
+                ty = elev * scale
+                sx = 1.15f32 * scale
+                sy = 1.15f32 * scale
+                sz = 1.15f32 * scale
+            } else if role == 1 {
+                tx = math.CosF32(ang + 3.1415926f32) * rad * scale
+                tz = math.SinF32(ang + 3.1415926f32) * rad * scale
+                ty = elev * scale
+                sx = 1.15f32 * scale
+                sy = 1.15f32 * scale
+                sz = 1.15f32 * scale
+            } else {
+                // Luminous base-pair rung bridging strand A and B
+                tx = 0.0f32
+                tz = 0.0f32
+                ty = elev * scale
+                sx = rad * 4.8f32 * scale
+                sy = 0.32f32 * scale
+                sz = 0.36f32 * scale
+                rx = 0.0f32
+                ry = -ang
+            }
+        } else {
+            // Scene 0: Andromeda Constellation (dual inclined spiral arms)
+            let arm: f32 = if i % 2 == 0 { 0.0f32 } else { 3.1415926f32 }
+            let armFrac = ((i / 2) as f32) / (((cnt + 1) / 2) as f32)
+            let ang = arm + armFrac * pi2 * 1.65f32 + time * speed * (0.28f32 + 0.14f32 * (1.0f32 - armFrac))
+            let rad = 1.55f32 + armFrac * 1.35f32 + pulseAmt * (0.4f32 + armFrac * 0.9f32)
+            let incl = math.SinF32(ang * 1.5f32 + arm) * 0.55f32 + math.SinF32(fi * 1.7f32 + time * 0.6f32) * 0.25f32
+            tx = math.CosF32(ang) * rad * scale
+            tz = math.SinF32(ang) * rad * scale
+            ty = incl * scale
+            let sc = (0.58f32 + 0.58f32 * (0.5f32 + 0.5f32 * math.SinF32(fi * 2.9f32 + time * 0.8f32))) * scale
+            sx = sc
+            sy = sc
+            sz = sc
+            ry = ang + fi * 0.4f32
         }
-        let tx = math.CosF32(baseAng) * radius * scale
-        let tz = math.SinF32(baseAng) * radius * scale
-        let ty = elev * scale
-        let sc = (0.65f32 + 0.55f32 * (0.5f32 + 0.5f32 * math.SinF32(fi * 3.1f32))) * scale
+
         let base = i * 80
-        matTransform(g_rows[base..base + 64], sc, sc, sc, time * speed + fi * 0.3f32, baseAng + fi * 0.5f32, tx, ty, tz)
-        // Kuda amber-gold & indigo-silver palette
-        var cr: f32 = 0.96f32
-        var cg: f32 = 0.68f32
-        var cb: f32 = 0.18f32
-        if i % 3 == 1 {
-            cr = 0.62f32
-            cg = 0.78f32
-            cb = 0.98f32
-        } else if i % 3 == 2 {
-            cr = 0.93f32
-            cg = 0.96f32
-            cb = 0.98f32
-        }
-        if finish == 1 {
-            cr = cr * 0.92f32 + 0.08f32
-            cg = cg * 0.92f32 + 0.08f32
-            cb = cb * 0.92f32 + 0.08f32
-        }
+        matTransform(g_rows[base..base + 64], sx, sy, sz, rx, ry, tx, ty, tz)
         putF32(g_rows[base + 64..base + 80], 0, cr)
         putF32(g_rows[base + 64..base + 80], 1, cg)
         putF32(g_rows[base + 64..base + 80], 2, cb)
@@ -323,73 +622,140 @@ func fillShards(time: f32, speed: f32, scale: f32, finish: i32, preset: i32) {
     }
 }
 
-func fillCoreAndRing(time: f32, speed: f32, scale: f32) {
-    matTransform(g_core_row[0..64], scale, scale, scale, time * speed * 0.31f32, time * speed * 0.53f32, 0.0f32, 0.0f32, 0.0f32)
-    putF32(g_core_row[64..80], 0, 0.96f32)
-    putF32(g_core_row[64..80], 1, 0.62f32)
-    putF32(g_core_row[64..80], 2, 0.04f32)
+func fillCoreAndRing(time: f32, speed: f32, scale: f32, finish: i32, preset: i32) {
+    let pulseScale = scale * (1.0f32 + g_pulse * 0.18f32)
+    var coreY: f32 = 0.0f32
+    var coreRX: f32 = time * speed * 0.31f32
+    var coreRY: f32 = time * speed * 0.53f32
+    if preset == 2 {
+        // Hovering beacon prism above the wave field
+        coreY = (1.18f32 + 0.16f32 * math.SinF32(time * speed * 1.8f32)) * scale
+        coreRX = time * speed * 0.42f32
+        coreRY = time * speed * 0.90f32
+    } else if preset == 3 {
+        coreRX = 0.0f32
+        coreRY = time * speed * 0.40f32
+    }
+    matTransform(g_core_row[0..64], pulseScale, pulseScale, pulseScale, coreRX, coreRY, 0.0f32, coreY, 0.0f32)
+
+    // Core color by finish
+    if finish == 1 {
+        putF32(g_core_row[64..80], 0, 0.78f32)
+        putF32(g_core_row[64..80], 1, 0.83f32)
+        putF32(g_core_row[64..80], 2, 0.90f32)
+    } else if finish == 2 {
+        putF32(g_core_row[64..80], 0, 0.14f32)
+        putF32(g_core_row[64..80], 1, 0.16f32)
+        putF32(g_core_row[64..80], 2, 0.24f32)
+    } else if finish == 3 {
+        let w = 0.5f32 + 0.5f32 * math.SinF32(time * 1.4f32)
+        putF32(g_core_row[64..80], 0, 0.18f32 + 0.65f32 * w)
+        putF32(g_core_row[64..80], 1, 0.88f32 - 0.30f32 * w)
+        putF32(g_core_row[64..80], 2, 0.96f32)
+    } else {
+        putF32(g_core_row[64..80], 0, 0.97f32)
+        putF32(g_core_row[64..80], 1, 0.64f32)
+        putF32(g_core_row[64..80], 2, 0.06f32)
+    }
     putF32(g_core_row[64..80], 3, 1.0f32)
-    matTransform(g_ring_row[0..64], scale, scale, scale, time * speed * 0.14f32, -time * speed * 0.24f32, 0.0f32, 0.0f32, 0.0f32)
-    putF32(g_ring_row[64..80], 0, 0.58f32)
-    putF32(g_ring_row[64..80], 1, 0.64f32)
-    putF32(g_ring_row[64..80], 2, 0.72f32)
+
+    var ringY: f32 = 0.0f32
+    var ringRX: f32 = time * speed * 0.14f32
+    var ringRY: f32 = -time * speed * 0.24f32
+    if preset == 2 {
+        ringY = -0.95f32 * scale
+        ringRX = 0.0f32
+        ringRY = time * speed * 0.08f32
+    } else if preset == 3 {
+        ringRX = 0.0f32
+        ringRY = -time * speed * 0.20f32
+    }
+    matTransform(g_ring_row[0..64], scale * (1.0f32 + g_pulse * 0.12f32), scale * (1.0f32 + g_pulse * 0.12f32), scale * (1.0f32 + g_pulse * 0.12f32), ringRX, ringRY, 0.0f32, ringY, 0.0f32)
+    if finish == 2 {
+        putF32(g_ring_row[64..80], 0, 0.16f32)
+        putF32(g_ring_row[64..80], 1, 0.88f32)
+        putF32(g_ring_row[64..80], 2, 0.98f32)
+    } else if finish == 3 {
+        putF32(g_ring_row[64..80], 0, 0.72f32)
+        putF32(g_ring_row[64..80], 1, 0.48f32)
+        putF32(g_ring_row[64..80], 2, 0.98f32)
+    } else {
+        putF32(g_ring_row[64..80], 0, 0.62f32)
+        putF32(g_ring_row[64..80], 1, 0.72f32)
+        putF32(g_ring_row[64..80], 2, 0.86f32)
+    }
     putF32(g_ring_row[64..80], 3, 1.0f32)
 }
 
 func encodeFrame(time: f32, yaw: f32, pitch: f32, zoom: f32, speed: f32, scale: f32, finish: i32, preset: i32, forceSetup: bool) -> u32 {
-    buildGeometry()
-    let setup = forceSetup || g_epoch == 0 || preset != g_last_preset || finish != g_last_finish
+    buildGeometry(preset)
+    let setup = forceSetup || g_epoch == 0 || preset != g_last_preset || finish != g_last_finish || g_inst_count != g_last_inst
     g_seq = g_seq + 1u64
     matTransform(g_view[..], 1.0f32, 1.0f32, 1.0f32, pitch, yaw, 0.0f32, 0.0f32, -zoom)
     matPerspective(g_proj[..], 0.78f32, 1.6f32, 0.1f32, 40.0f32)
     matIdentity(g_mat[..])
-    fillCoreAndRing(time, speed, scale)
+    fillCoreAndRing(time, speed, scale, finish, preset)
     fillShards(time, speed, scale, finish, preset)
 
-    var rough: f32 = 0.24f32
-    var metal: f32 = 0.88f32
+    var rough: f32 = 0.22f32
+    var metal: f32 = 0.90f32
     if finish == 1 {
-        rough = 0.52f32
-        metal = 0.35f32
+        rough = 0.44f32
+        metal = 0.72f32
     } else if finish == 2 {
-        rough = 0.12f32
-        metal = 0.96f32
+        rough = 0.14f32
+        metal = 0.95f32
+    } else if finish == 3 {
+        rough = 0.18f32
+        metal = 0.84f32
     }
 
+    let instBytes = (g_inst_count as usize) * 80
     var p: usize = 0
     if setup {
         g_epoch = g_epoch + 1u32
         g_last_preset = preset
         g_last_finish = finish
+        g_last_inst = g_inst_count
         p = scene3d.SceneBeginMeshWire(g_packet[..], g_seq, g_epoch, 3, 1, 3, 3, 3)
         p = scene3d.ScenePutCamera(g_packet[..], p, g_view.as_bytes(), g_proj.as_bytes(), 0)
         p = scene3d.ScenePutTransform(g_packet[..], p, 1, g_mat.as_bytes())
         p = scene3d.ScenePutTransform(g_packet[..], p, 2, g_mat.as_bytes())
         p = scene3d.ScenePutTransform(g_packet[..], p, 3, g_mat.as_bytes())
-        p = scene3d.ScenePutMaterial(g_packet[..], p, 1, 0.96f32, 0.62f32, 0.04f32, 1.0f32, rough, metal, 0)
-        p = scene3d.ScenePutMaterial(g_packet[..], p, 2, 0.58f32, 0.64f32, 0.72f32, 1.0f32, rough, metal, 0)
+        p = scene3d.ScenePutMaterial(g_packet[..], p, 1, 0.97f32, 0.64f32, 0.06f32, 1.0f32, rough, metal, 0)
+        p = scene3d.ScenePutMaterial(g_packet[..], p, 2, 0.62f32, 0.72f32, 0.86f32, 1.0f32, rough, metal, 0)
         p = scene3d.ScenePutMaterial(g_packet[..], p, 3, 1.0f32, 1.0f32, 1.0f32, 1.0f32, rough, metal, 0)
         p = scene3d.ScenePutInstances(g_packet[..], p, 1, 0, 1, 1, g_core_row.as_bytes())
         p = scene3d.ScenePutInstances(g_packet[..], p, 2, 0, 1, 1, g_ring_row.as_bytes())
-        p = scene3d.ScenePutInstances(g_packet[..], p, 3, 0, 64, 1, g_rows.as_bytes())
+        p = scene3d.ScenePutInstances(g_packet[..], p, 3, 0, g_inst_count, 1, g_rows[0..instBytes])
         p = scene3d.ScenePutMeshDrawCount(g_packet[..], p, 1, 1)
         p = scene3d.ScenePutMeshDrawCount(g_packet[..], p, 2, 1)
-        p = scene3d.ScenePutMeshDrawCount(g_packet[..], p, 3, 64)
+        p = scene3d.ScenePutMeshDrawCount(g_packet[..], p, 3, g_inst_count)
         let rgba: [4]u8 = [255u8, 255u8, 255u8, 255u8]
         p = scene3d.ScenePutMeshSurface(g_packet[..], p, 960, 600, 1, 1, rgba.as_bytes())
-        p = scene3d.ScenePutMesh(g_packet[..], p, 1, g_core_verts.as_bytes(), 0, g_core_idx.as_bytes())
-        p = scene3d.ScenePutMesh(g_packet[..], p, 2, g_ring_verts.as_bytes(), 0, g_ring_idx.as_bytes())
-        p = scene3d.ScenePutMesh(g_packet[..], p, 3, g_shard_verts.as_bytes(), 0, g_shard_idx.as_bytes())
+        p = scene3d.ScenePutMesh(g_packet[..], p, 1, g_core_verts[0..(g_core_vlen as usize)], 0, g_core_idx[0..(g_core_ilen as usize)])
+        p = scene3d.ScenePutMesh(g_packet[..], p, 2, g_ring_verts[0..(g_ring_vlen as usize)], 0, g_ring_idx[0..(g_ring_ilen as usize)])
+        p = scene3d.ScenePutMesh(g_packet[..], p, 3, g_shard_verts[0..(g_shard_vlen as usize)], 0, g_shard_idx[0..(g_shard_ilen as usize)])
     } else {
         p = scene3d.SceneBeginMeshWire(g_packet[..], g_seq, g_epoch, 3, 1, 0, 0, 3)
         p = scene3d.ScenePutCamera(g_packet[..], p, g_view.as_bytes(), g_proj.as_bytes(), 0)
         p = scene3d.ScenePutInstances(g_packet[..], p, 1, 0, 1, 1, g_core_row.as_bytes())
         p = scene3d.ScenePutInstances(g_packet[..], p, 2, 0, 1, 1, g_ring_row.as_bytes())
-        p = scene3d.ScenePutInstances(g_packet[..], p, 3, 0, 64, 1, g_rows.as_bytes())
+        p = scene3d.ScenePutInstances(g_packet[..], p, 3, 0, g_inst_count, 1, g_rows[0..instBytes])
     }
     let sealed = scene3d.SceneSealWire(g_packet[..], p)
     g_frame_len = scene3d.SceneEncodeMeshFrameV2(g_state[..], g_packet[0..sealed], g_frame[..])
     return g_frame_len
+}
+
+@export("scene_set_params")
+func SceneSetParams(instances: i32, pulse: f32, wireframe: i32) {
+    var c = instances
+    if c < 32 { c = 32 }
+    if c > 144 { c = 144 }
+    g_inst_count = c as u32
+    g_pulse = clamp01(pulse)
+    g_wireframe = wireframe
 }
 
 @export("scene_init")
@@ -419,18 +785,18 @@ func CopyFrame(mut dst: []mut u8) -> u32 {
 @export("scene_copy_verts")
 func CopyVerts(obj: i32, mut dst: []mut u8) -> u32 {
     if obj == 1 {
-        var n = g_core_verts.len
+        var n = g_core_vlen as usize
         if n > dst.len { n = dst.len }
         for i in 0..n { dst[i] = g_core_verts[i] }
         return n as u32
     }
     if obj == 2 {
-        var n = g_ring_verts.len
+        var n = g_ring_vlen as usize
         if n > dst.len { n = dst.len }
         for i in 0..n { dst[i] = g_ring_verts[i] }
         return n as u32
     }
-    var n = g_shard_verts.len
+    var n = g_shard_vlen as usize
     if n > dst.len { n = dst.len }
     for i in 0..n { dst[i] = g_shard_verts[i] }
     return n as u32
@@ -439,18 +805,18 @@ func CopyVerts(obj: i32, mut dst: []mut u8) -> u32 {
 @export("scene_copy_idx")
 func CopyIdx(obj: i32, mut dst: []mut u8) -> u32 {
     if obj == 1 {
-        var n = g_core_idx.len
+        var n = g_core_ilen as usize
         if n > dst.len { n = dst.len }
         for i in 0..n { dst[i] = g_core_idx[i] }
         return n as u32
     }
     if obj == 2 {
-        var n = g_ring_idx.len
+        var n = g_ring_ilen as usize
         if n > dst.len { n = dst.len }
         for i in 0..n { dst[i] = g_ring_idx[i] }
         return n as u32
     }
-    var n = g_shard_idx.len
+    var n = g_shard_ilen as usize
     if n > dst.len { n = dst.len }
     for i in 0..n { dst[i] = g_shard_idx[i] }
     return n as u32
@@ -470,7 +836,7 @@ func CopyInstances(obj: i32, mut dst: []mut u8) -> u32 {
         for i in 0..n { dst[i] = g_ring_row[i] }
         return n as u32
     }
-    var n = g_rows.len
+    var n = (g_inst_count as usize) * 80
     if n > dst.len { n = dst.len }
     for i in 0..n { dst[i] = g_rows[i] }
     return n as u32
@@ -480,12 +846,35 @@ func CopyInstances(obj: i32, mut dst: []mut u8) -> u32 {
 func FrameLen() -> u32 { return g_frame_len }
 
 @export("scene_instance_count")
-func InstanceCount() -> u32 { return 64u32 }
+func InstanceCount() -> u32 { return g_inst_count }
+
+@export("scene_active_verts_len")
+func ActiveVertsLen(obj: i32) -> u32 {
+    if obj == 1 { return g_core_vlen }
+    if obj == 2 { return g_ring_vlen }
+    return g_shard_vlen
+}
+
+@export("scene_active_idx_len")
+func ActiveIdxLen(obj: i32) -> u32 {
+    if obj == 1 { return g_core_ilen }
+    if obj == 2 { return g_ring_ilen }
+    return g_shard_ilen
+}
+
+@export("scene_tri_count")
+func TriCount() -> u32 {
+    let t1 = g_core_ilen / 6u32
+    let t2 = g_ring_ilen / 6u32
+    let t3 = (g_shard_ilen / 6u32) * g_inst_count
+    return t1 + t2 + t3
+}
 
 func main() -> i32 {
-    let n = SceneInit(0.0f32, 0.3f32, 0.2f32, 5.2f32, 1.0f32, 1.0f32, 0, 0)
+    SceneSetParams(96, 0.0f32, 0)
+    let n = SceneInit(0.0f32, 0.42f32, 0.28f32, 6.2f32, 1.0f32, 1.0f32, 0, 0)
     if n == 0 { return 1 }
-    let m = SceneStep(0.016f32, 0.32f32, 0.2f32, 5.2f32, 1.0f32, 1.0f32, 0, 0)
+    let m = SceneStep(0.016f32, 0.44f32, 0.28f32, 6.2f32, 1.0f32, 1.0f32, 0, 0)
     if m == 0 { return 2 }
     return 0
 }

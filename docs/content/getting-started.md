@@ -2,7 +2,7 @@
 
 [[toc]]
 
-Kuda is a zero-GC systems, web, 3D, scientific, and formal-verification language built around Plan 9 capability discipline and a single Typed MIR. One source tree compiles to C23 (`ftlc`, `zig cc`, `clang`, `gcc`), pure-Go `portable` binaries, `gopkg` dual-mode Go packages, freestanding `wasm32` modules, minified `@target(js)` ES modules, and CUDA PTX compute kernels.
+Kuda is a zero-GC systems, web, 3D, scientific, and formal-verification language built around Plan 9 capability discipline and a single Typed MIR. One source tree compiles to native binaries (`bin`, via `ftlc`, `zig cc`, `clang`, or `gcc`), pure-Go `portable` binaries, `gopkg` dual-mode Go packages, freestanding `wasm32` modules, minified `@target(js)` ES modules, and CUDA PTX compute kernels.
 
 This guide walks from installation through creating a project, configuring `kuda.toml`, building a `1,280 B` static ELF binary, running the daily toolchain loop, and writing single-file executable KudaScripts.
 
@@ -29,7 +29,7 @@ GOWORK=off go build -o kuda ./cmd/kuda
 | `kuda help` | Show the complete CLI command reference |
 
 :::tip
-For static zero-libc Linux binaries down to `1,280 B`, install `ftlc` alongside `kuda`. When `ftlc` is absent, `kuda build --target=c23` automatically falls back to `zig cc`, `clang`, or `gcc`, and `kuda build --target=portable` builds `CGO_ENABLED=0` binaries across 9 targets with no C compiler at all.
+For static zero-libc Linux binaries down to `1,280 B`, install `ftlc` alongside `kuda`. When `ftlc` is absent, `kuda build` (`--target=bin`) automatically falls back to `zig cc`, `clang`, or `gcc`, and `--cc=native` or `--cc=portable` builds cross-platform binaries with no C compiler at all.
 :::
 
 ## Create a Project
@@ -75,7 +75,7 @@ codec = { path = "../codec", caps = ["/fs/data:ro"], pure = false }
 allow = ["/fs/data:ro", "/io/stdout:wo", "/proc:exec"]
 
 [targets]
-enabled = ["c23", "wasm32"]
+enabled = ["bin", "wasm32"]
 
 [profile]
 opt = "O3"
@@ -89,7 +89,7 @@ opt = "O3"
 | `[workspace]` | `members` | List of member directory paths for multi-package workspace builds |
 | `[dependencies]` | `path`, `version`, `caps`, `pure`, `unsafe`, `max_arena` | Local path or versioned dependencies with default-deny capability and arena ceilings |
 | `[capabilities]` | `allow` | Module-wide Plan 9 capability allowlist (`KD4202` rejects functions exceeding it) |
-| `[targets]` | `enabled` | Target names enabled for builds (`c23`, `wasm32`, `gopkg`, `portable`, `js`, `ptx`) |
+| `[targets]` | `enabled` | Target names enabled for builds (`bin`, `wasm32`, `gopkg`, `portable`, `js`, `ptx`) |
 | `[profile]` | `opt` | Default optimization profile applied to builds |
 
 :::note
@@ -108,20 +108,25 @@ func main() -> i32 {
 }
 ```
 
-Compile and inspect the build receipt:
+Compile and inspect the build receipt (`bin` is the default target, and `-o` infers `.wasm`, `.js`, and `.ptx` automatically):
 
 ```sh
-kuda build --target=c23 -o dist/hello_cell .
+kuda build -o dist/hello_cell .
+kuda build --target=bin -o dist/hello_cell .
 ls -lh dist/hello_cell
-kuda verify-receipt dist/hello_cell.kdreceipt.json
+kuda verify-receipt dist/hello_cell dist/hello_cell.kdreceipt.json
 ```
 
 Kuda tree-shakes every optional runtime subsystem (Plan 9 namespace mounts, string helpers, networking, durable filesystem, atomics, subprocess execution, 128-bit math helpers, and fiber scheduling) unless the reachable call graph actually uses it. As a result, `hello_cell` emits zero heap allocations (`"allocates": null`), zero optional runtimes, and a byte-for-byte reproducible `1,280 B` static ELF.
 
-Add `--target=wasm32` to compile the same pure source to a freestanding WebAssembly module with zero WASI imports:
+In `examples/hello_cell.kd`, `println` calls do not declare `uses /io/stdout:wo`, so default release builds elide them to keep `os_io=false` and the exact `1,280 B` binary size. Pass `--debug` (or add `uses /io/stdout:wo` to `main`) when you want stdout emitted in release builds.
+
+Cross-compile multiple OS/arch artifacts in a single invocation with `--platform`, or infer `wasm32` from the output extension:
 
 ```sh
-kuda build --target=wasm32 -o dist/hello_cell.wasm .
+kuda build --platform=linux/amd64,darwin/arm64,windows/amd64 -o dist/app .
+kuda build --platform=all -o dist/app .
+kuda build -o dist/hello_cell.wasm .
 ```
 
 ## Reproducible Builds and `kuda.lock` v2
@@ -131,7 +136,7 @@ Kuda locks source hashes, manifests, dependency capabilities, and stdlib digests
 ```sh
 kuda lock
 kuda audit
-kuda build --locked --target=c23 -o dist/app .
+kuda build --locked --target=bin -o dist/app .
 ```
 
 Packaged `.kdmod` archives support Ed25519 and hybrid `ed25519+wots-sha256` signatures via `kuda mod pack` and `kuda mod verify`. Incremental builds store content-addressed artifacts inside `.kuda/cache/` keyed by compiler version (`kuda-0.11.0`, cache schema `v7`), target, pointer width, manifest digest, and source hashes. Pass `--no-cache` whenever you want a clean build from scratch.
@@ -146,7 +151,7 @@ kuda check .
 kuda lint .
 kuda test .
 kuda verify --fusion .
-kuda build --target=c23 -o dist/app .
+kuda build --target=bin -o dist/app .
 ```
 
 | Command | Role in the Loop |
@@ -169,7 +174,7 @@ For automation, build helpers, and CLI filters, Kuda supports executable single-
 ```kuda
 #!/usr/bin/env -S kuda run
 
-func main() -> i32 uses /io/stdout:wo {
+func main() -> i32 uses /io/stdout:wo, /io/stdin:ro {
     let arg: str = if os.argc() > 1 { os.argv(1) } else { "none" }
     arena scratch(4KiB) {
         let data: []u8 = io.read_stdin(scratch)

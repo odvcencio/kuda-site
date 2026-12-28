@@ -152,7 +152,7 @@ kuda test --bench render --bench-time 20000x --deadline 2666666ns audio_test.kd
 | `--compare FILE` | Compares schema, host, target, compiler, and case ID against baseline JSON |
 | `--max-regression PCT` | Fails only when median slowdown exceeds threshold and every current round is slower than every baseline round |
 | `--deadline DUR` | Measures individual operations after throughput rounds; fails on a single miss |
-| `--target c23\|gopkg\|wasm32` | Runs automatic benchmarks across targets (explicit timers require `c23`) |
+| `--target bin\|gopkg\|wasm32` | Runs automatic benchmarks across targets (explicit timers require `bin`) |
 
 :::tip
 A 128-frame audio buffer at 48 kHz gives roughly `2.667 ms` per block. Always leave headroom for the rest of the audio graph, and note that sampled percentiles cannot substitute for a hard deadline proof.

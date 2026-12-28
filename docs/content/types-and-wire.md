@@ -2,7 +2,7 @@
 
 [[toc]]
 
-Kuda's type system is static, unboxed by default, and explicit about byte widths, endianness, alignment, and pointer-size differences between 64-bit targets (`c23`, `gopkg`, `portable`) and 32-bit targets (`wasm32`).
+Kuda's type system is static, unboxed by default, and explicit about byte widths, endianness, alignment, and pointer-size differences between 64-bit targets (`bin`, `gopkg`, `portable`) and 32-bit targets (`wasm32`).
 
 ## Scalar and Built-In Types
 
@@ -20,7 +20,7 @@ Kuda's type system is static, unboxed by default, and explicit about byte widths
 
 ## Native 128-Bit Integers and Wide Multiplication
 
-Kuda v0.11.0 supports native `i128` and `u128` across all five execution backends (`c23`, `wasm32`, `gopkg`, `portable`, `js`) and `emit/abi` (`kd_i128`, `kd_u128`). Values occupy 16 bytes with 8-byte alignment (low `u64` at offset `0`, high `u64` at offset `8`).
+Kuda v0.11.0 supports native `i128` and `u128` across all five execution backends (`bin`, `wasm32`, `gopkg`, `portable`, `js`) and `emit/abi` (`kd_i128`, `kd_u128`). Values occupy 16 bytes with 8-byte alignment (low `u64` at offset `0`, high `u64` at offset `8`).
 
 Use `mul_wide` to produce a full-width product without overflow, and `mul_hi` to extract the upper half of a multiplication directly:
 
@@ -145,7 +145,7 @@ Kuda offers four explicit representation attributes so you never guess how field
 | Attribute | Meaning | Checks and Guarantees |
 | --- | --- | --- |
 | `@wire(size=N, align=A)` | Exact binary wire format | Zero implicit padding; compiler fails with byte-offset table if total size != `N` |
-| `@repr(c)` | C23 ABI alignment and tail padding | Emits `_Static_assert` in C23 and `unsafe.Offsetof` checks in `gopkg` |
+| `@repr(c)` | C ABI alignment and tail padding | Emits `_Static_assert` in native `bin` builds and `unsafe.Offsetof` checks in `gopkg` |
 | `@repr(packed)` | 1-byte alignment, no padding | Compact storage; explicit access handling |
 | `@soa` | Struct-of-Arrays layout | Column-major fields for SIMD and cache-friendly loops |
 
@@ -176,7 +176,7 @@ func PayloadOffset() -> usize {
 
 Combine `@wire` with `@bits(N)` for sub-byte bitfields and `validate_view` when parsing untrusted external frames.
 
-### C23 Interop with `@repr(c)`
+### C ABI Interop with `@repr(c)`
 
 `@repr(c)` matches the target C ABI exactly, including natural alignment padding around 128-bit fields:
 
@@ -191,7 +191,7 @@ struct PaddedWide {
 }
 ```
 
-For exported C23 functions returning fixed arrays (`@export("Rows") func Rows(...) -> [2][3]i32`), C callers receive a value-owning wrapper struct (`struct kd_return_Rows result = Rows(matrix);`) and read `result.items[1][2]`.
+For exported native functions returning fixed arrays (`@export("Rows") func Rows(...) -> [2][3]i32`), C callers receive a value-owning wrapper struct (`struct kd_return_Rows result = Rows(matrix);`) and read `result.items[1][2]`.
 
 ## Compile-Time Introspection Intrinsics
 

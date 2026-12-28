@@ -12,7 +12,7 @@ The `kuda` command-line toolchain bundles compilation, checking, linting, format
 | `init [--template=...]` | Initialize `kuda.toml` in the current directory |
 | `doctor [--json]` | Probe `go`, `ftlc`, `zig`, `clang`, `gcc`, `cells`, Vulkan, `naga`, `node`, `hypha`, `stdlib`, and `x` |
 | `doc [--format=md\|json] <file\|dir>` | Render structured API documentation from `.kd` source |
-| `build [flags] <target>` | Compile to `c23`, `native`, `gopkg`, `wasm32`, `js`, or `ptx` |
+| `build [flags] <target>` | Compile to `bin` (default), `native`, `gopkg`, `wasm32`, `js`, or `ptx` |
 | `run [flags] <file\|project> [-- args...]` | Compile and execute a project, file, or shebang script |
 | `eval`, `-e '<expr-or-stmts>'` | Evaluate a capability-safe Kuda one-liner (`--uses /io/stdout:wo`) |
 | `check [--locked] [--opt] <path>` | Incremental Merkle check for files, `.kdm`, projects, or workspaces |
@@ -55,7 +55,7 @@ For quick automation, log filters, and ops tools, Kuda runs executable `.kd` scr
 ```kuda
 #!/usr/bin/env -S kuda run
 
-func main() -> i32 uses /io/stdout:wo {
+func main() -> i32 uses /io/stdout:wo, /io/stdin:ro {
     let arg: str = if os.argc() > 1 { os.argv(1) } else { "world" }
     arena scratch(4KiB) {
         let data: []u8 = io.read_stdin(scratch)
@@ -135,7 +135,7 @@ Every build can emit verifiable provenance and hardening metadata:
 ```sh
 kuda lock .
 kuda audit --strict .
-kuda build --target=c23 --attest -o dist/app .
+kuda build --target=bin --attest -o dist/app .
 kuda verify-receipt dist/app dist/app.slsa.json --sbom dist/app.cdx.json
 kuda mod pack --out dist/pkg.kdmod .
 kuda mod verify dist/pkg.kdmod

@@ -111,7 +111,7 @@ func Check() -> bool {
 ## Layout Attributes
 
 - **`@wire(size = N, align = A)`**: Zero implicit compiler padding. Rejects any mismatch between summed field sizes and `N`, reporting exact byte offsets.
-- **`@repr(c)`**: Matches C23 ABI alignment and tail padding; emits `_Static_assert` checks in C23 and offset assertions in `gopkg`.
+- **`@repr(c)`**: Matches C ABI alignment and tail padding; emits `_Static_assert` checks in native `bin` builds and offset assertions in `gopkg`.
 - **`@repr(packed)`**: 1-byte field alignment without padding.
 - **`@soa`**: Structure-of-arrays layout for SIMD-friendly batch storage.
 

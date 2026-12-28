@@ -15,7 +15,7 @@ zero Node or npm build chain, and zero hand-written JavaScript.
 ## Build and run
 
 ```sh
-kuda build --target=c23 -o dist/kuda-site .
+kuda build -o dist/kuda-site .
 ./dist/kuda-site
 ```
 

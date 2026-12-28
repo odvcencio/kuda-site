@@ -1,13 +1,13 @@
 # Real-Time 3D Scenes (`x.scene3d` and `KGPU v2`)
 
-Kuda's `x.scene3d` module compiles one retained-scene protocol to both **native C23 servers** and **freestanding zero-import `wasm32` browser modules**. Servers serialize compact little-endian `KSCN` `@wire` packets guarded by CRC32C checksums; the browser module validates and decodes them into `KGPU v2` GPU command streams replayed by the lazy `gpu.js` WebGPU player.
+Kuda's `x.scene3d` module compiles one retained-scene protocol to both **native servers (`bin`)** and **freestanding zero-import `wasm32` browser modules**. Servers serialize compact little-endian `KSCN` `@wire` packets guarded by CRC32C checksums; the browser module validates and decodes them into `KGPU v2` GPU command streams replayed by the lazy `gpu.js` WebGPU player.
 
 [[toc]]
 
 ## Architecture Overview
 
 ```text
-C23 Server (x.scene3d) --[ KSCN v1/v2 @wire + CRC32C ]--> Browser WASM32 (0 imports)
+Native Server (x.scene3d) --[ KSCN v1/v2 @wire + CRC32C ]--> Browser WASM32 (0 imports)
                                                               |
                                                         [ KGPU v2 frame ]
                                                               v
@@ -20,7 +20,7 @@ C23 Server (x.scene3d) --[ KSCN v1/v2 @wire + CRC32C ]--> Browser WASM32 (0 impo
 
 ```sh
 kuda web-build --scene3d examples/scene3d_wasm -o dist/scene
-kuda build --target=c23 examples/scene3d_wasm -o dist/server
+kuda build -o dist/server examples/scene3d_wasm
 ./dist/server > dist/scene/snapshot.bin
 ```
 
@@ -73,16 +73,18 @@ Use `SceneBeginWire` (v1) or `SceneBeginMeshWire` (v2), append sections in order
 ```kuda
 pkg scene_srv
 
+import x.scene3d
+
 func write_camera_header(mut buf: []mut u8, id: u64, epoch: u32, view: []u8, proj: []u8) -> usize {
-    var p = x_scene3d.SceneBeginMeshWire(buf, id, epoch, 1, 1, 1, 1, 1)
+    var p = scene3d.SceneBeginMeshWire(buf, id, epoch, 1, 1, 1, 1, 1)
     if p == 0 {
         return 0
     }
-    p = x_scene3d.ScenePutCamera(buf, p, view, proj, 0)
+    p = scene3d.ScenePutCamera(buf, p, view, proj, 0)
     if p == 0 {
         return 0
     }
-    return x_scene3d.SceneSealWire(buf, p)
+    return scene3d.SceneSealWire(buf, p)
 }
 ```
 

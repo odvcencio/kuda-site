@@ -11,15 +11,16 @@ Every module file starts with `pkg <name>` (omitted only in single-file scripts)
 ```kuda
 pkg demo
 
-import (
-    std.math
-    std.collections
-)
+import std.math
 
 const (
     MaxSamples: usize = 64
     Scale: f64 = 1.5
 )
+
+func DemoScaled(x: f64) -> f64 {
+    return math.ClampF64(x * Scale, 0.0, MaxSamples as f64)
+}
 ```
 
 Semicolons are optional at line endings thanks to Go-style automatic semicolon insertion (ASI). Capitalized top-level symbols (`MaxSamples`, `Scale`, `Compute`) are exported; lowercase names remain package-private.

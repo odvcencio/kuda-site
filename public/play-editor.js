@@ -4,6 +4,14 @@
   const ta = document.getElementById("source") || document.getElementById("source-editor");
   const pre = document.getElementById("source-highlight");
   const csrfEl = document.querySelector('input[name="_kd_csrf"]');
+  const presetSel = document.getElementById("preset-select");
+
+  if (presetSel) {
+    presetSel.addEventListener("change", function () {
+      window.location.href = "/playground?preset=" + encodeURIComponent(presetSel.value);
+    });
+  }
+
   if (!ta || !pre) return;
 
   let timer = null;
@@ -18,9 +26,15 @@
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
+  function withTrailingNewline(html, raw) {
+    return raw.endsWith("\n") ? html + "\n " : html;
+  }
+
   async function refreshHighlight() {
+    syncScroll();
     if (!csrfEl || !csrfEl.value) {
-      pre.textContent = ta.value + (ta.value.endsWith("\n") ? " " : "");
+      const codeEl = pre.querySelector("code") || pre;
+      codeEl.textContent = ta.value + (ta.value.endsWith("\n") ? "\n " : "");
       return;
     }
     if (ctrl) ctrl.abort();
@@ -38,16 +52,18 @@
       if (!resp.ok) return;
       const html = await resp.text();
       const codeEl = pre.querySelector("code") || pre;
-      codeEl.innerHTML = html + (ta.value.endsWith("\n") ? "\n" : "");
+      codeEl.innerHTML = withTrailingNewline(html, ta.value);
       syncScroll();
     } catch (err) {
       if (err && err.name === "AbortError") return;
       const codeEl = pre.querySelector("code") || pre;
-      codeEl.innerHTML = escapeHTML(ta.value);
+      codeEl.innerHTML = withTrailingNewline(escapeHTML(ta.value), ta.value);
+      syncScroll();
     }
   }
 
   function schedule() {
+    syncScroll();
     if (timer) clearTimeout(timer);
     timer = setTimeout(refreshHighlight, 140);
   }

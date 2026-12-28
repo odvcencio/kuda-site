@@ -1,6 +1,6 @@
 # Portable SIMD and Numerical Math
 
-Kuda provides first-class portable vectors (`Vec<T, N>`), boolean lane masks (`Mask<N>`), explicit CPU feature selection (`--simd`), ordered horizontal reductions, saturating integer arithmetic, and a libm-free math library (`std.math` and `std.sci`). Every operation executes with matching semantics across C23, WASM32, GoPkg, Portable Go, JS, and the Typed MIR interpreter.
+Kuda provides first-class portable vectors (`Vec<T, N>`), boolean lane masks (`Mask<N>`), explicit CPU feature selection (`--simd`), ordered horizontal reductions, saturating integer arithmetic, and a libm-free math library (`std.math` and `std.sci`). Every operation executes with matching semantics across `bin`, WASM32, GoPkg, Portable Go, JS, and the Typed MIR interpreter.
 
 [[toc]]
 
@@ -71,23 +71,23 @@ func float_sat(a: Vec<f32, 4>, b: Vec<f32, 4>) -> Vec<f32, 4> {
 Select the vector instruction set explicitly when building:
 
 ```sh
-kuda build --target=c23 --simd=auto kernel.kd -o dist/kernel
-kuda build --target=c23 --simd=avx2 kernel.kd -o dist/kernel-avx2
-kuda build --target=c23 --simd=neon kernel.kd -o dist/kernel-neon
+kuda build --target=bin --simd=auto kernel.kd -o dist/kernel
+kuda build --target=bin --simd=avx2 kernel.kd -o dist/kernel-avx2
+kuda build --target=bin --simd=neon kernel.kd -o dist/kernel-neon
 kuda build --target=wasm32 --simd=simd128 kernel.kd -o dist/kernel.wasm
-kuda build --target=c23 --simd=scalar kernel.kd -o dist/kernel-scalar
+kuda build --target=bin --simd=scalar kernel.kd -o dist/kernel-scalar
 ```
 
 | `--simd` Mode | Valid Targets | Behavior |
 | --- | --- | --- |
 | `auto` | All | Selects best native vector width or portable scalar lowering |
 | `scalar` | All | Deterministic lane-by-lane scalar loops (reference baseline) |
-| `avx2` | `c23` (x86-64) | 256-bit AVX2 lowering; rejected on `wasm32` (`KD2414`) |
-| `neon` | `c23` (arm64) | 128-bit NEON lowering |
-| `simd128` | `wasm32` | WebAssembly `simd128` instructions; rejected on `c23` (`KD2414`) |
+| `avx2` | `bin` (x86-64) | 256-bit AVX2 lowering; rejected on `wasm32` (`KD2414`) |
+| `neon` | `bin` (arm64) | 128-bit NEON lowering |
+| `simd128` | `wasm32` | WebAssembly `simd128` instructions; rejected on `bin` (`KD2414`) |
 
 :::note
-Requesting an incompatible feature (for example `avx2` on `wasm32` or `simd128` on `c23`) fails explicitly with `KD2414` rather than silently downgrading.
+Requesting an incompatible feature (for example `avx2` on `wasm32` or `simd128` on `bin`) fails explicitly with `KD2414` rather than silently downgrading.
 :::
 
 ## Lane Operations, Masks, and Reductions
@@ -129,7 +129,7 @@ Ordered floating-point reductions (`simd.reduce_add`) accumulate lanes strictly 
 
 Kuda defaults to IEEE-754 deterministic semantics. Two function attributes explicitly state floating-point policy:
 
-- **`@deterministic`**: enforces strict IEEE-754 operations, canonical NaN handling, no FMA contraction, and no algebraic reassociation. Output bits match identically across C23, WASM32, GoPkg, Portable Go, JS, and MIRI.
+- **`@deterministic`**: enforces strict IEEE-754 operations, canonical NaN handling, no FMA contraction, and no algebraic reassociation. Output bits match identically across `bin`, WASM32, GoPkg, Portable Go, JS, and MIRI.
 - **`@fastmath`**: permits backend FMA fusion and reassociation where bit-exact cross-target determinism is not required.
 
 Combining `@deterministic` and `@fastmath` on the same function is a compile-time error (`KD2041`).

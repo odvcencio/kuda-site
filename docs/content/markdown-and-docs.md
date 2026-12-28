@@ -14,31 +14,27 @@ Two compile-time expressions produce immutable `[]u8` byte slices containing san
 | `@mdpp("""...""")` | Triple-quoted multi-line string | `[]u8` | Same rendering for multi-line embedded prose and code fences |
 | `@mdpp_file("rel/path.md")` | Relative file path literal | `[]u8` | Reads file relative to the compiling `.kd` file and renders at compile time |
 
-Because rendering runs at compile time, freestanding C23 servers and zero-import WASM32 modules serve richly formatted documentation and highlighted code blocks with **zero runtime Markdown parsing** and **zero heap allocation**.
+Because rendering runs at compile time, freestanding native servers and zero-import WASM32 modules serve richly formatted documentation and highlighted code blocks with **zero runtime Markdown parsing** and **zero heap allocation**.
 
-````kuda
+```kuda
 pkg site
 
 const INTRO_HTML: []u8 = @mdpp("# Welcome\n\nBuilt with **Kuda**.")
 
-const GUIDE_HTML: []u8 = @mdpp("""
-## Quick Example
-
-:::tip
-Zero runtime Markdown parser is linked into this binary.
-:::
-
-```kuda
-func add(a: i64, b: i64) -> i64 {
-    return a + b
+func guide_html() -> []u8 {
+    return @mdpp("## Quick Example\n\n:::tip\nZero runtime Markdown parser is linked into this binary.\n:::\n")
 }
 ```
-""")
+
+Loading an external Markdown++ file relative to the compiling source file:
+
+```kuda no_check
+pkg site_docs
 
 func load_page() -> []u8 {
     return @mdpp_file("content/about.md")
 }
-````
+```
 
 ### Path-Traversal Safety
 

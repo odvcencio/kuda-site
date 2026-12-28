@@ -45,10 +45,10 @@ func main() -> i32 uses /proc:exec, /fs:rw, /io/stdout:wo {
     var chkArgs: [3]str = ["check", "--no-cache", "."]
     if runStep("Check kuda-site project", kudaBin, chkArgs[..], dryRun) != 0 { return 3 }
 
-    var c23Args: [6]str = ["build", "--target=c23", "--no-cache", "-o", "dist/kuda-site", "."]
-    if runStep("Build static kuda-site ELF", kudaBin, c23Args[..], dryRun) != 0 { return 4 }
+    var binArgs: [5]str = ["build", "--no-cache", "-o", "dist/kuda-site", "."]
+    if runStep("Build static kuda-site binary", kudaBin, binArgs[..], dryRun) != 0 { return 4 }
 
-    var wasmArgs: [6]str = ["build", "--target=wasm32", "--no-cache", "-o", "dist/client.wasm", "scene/client.kd"]
+    var wasmArgs: [5]str = ["build", "--no-cache", "-o", "dist/client.wasm", "scene/client.kd"]
     if runStep("Build freestanding client.wasm", kudaBin, wasmArgs[..], dryRun) != 0 { return 5 }
 
     var stageArgs: [2]str = ["-p", "/tmp/kuda-site-docker-ctx/bin"]
@@ -78,10 +78,10 @@ func main() -> i32 uses /proc:exec, /fs:rw, /io/stdout:wo {
     var cpAssetsArgs: [3]str = ["-a", "assets/.", "/tmp/kuda-site-docker-ctx/assets"]
     if runStep("Copy brand and grammar assets", "/bin/cp", cpAssetsArgs[..], dryRun) != 0 { return 6 }
 
-    var dockerBuildArgs: [6]str = ["build", "-t", "harbor.draco.quest/orchard/kuda-site:v2", "-f", "Dockerfile", "/tmp/kuda-site-docker-ctx"]
+    var dockerBuildArgs: [6]str = ["build", "-t", "harbor.draco.quest/orchard/kuda-site:v3", "-f", "Dockerfile", "/tmp/kuda-site-docker-ctx"]
     if runStep("Build container image", "/usr/bin/docker", dockerBuildArgs[..], dryRun) != 0 { return 7 }
 
-    var dockerPushArgs: [2]str = ["push", "harbor.draco.quest/orchard/kuda-site:v2"]
+    var dockerPushArgs: [2]str = ["push", "harbor.draco.quest/orchard/kuda-site:v3"]
     if runStep("Push image to Harbor", "/usr/bin/docker", dockerPushArgs[..], dryRun) != 0 { return 8 }
 
     var applyArgs: [5]str = ["apply", "-n", "m31labs", "-f", "k8s/deployment.yaml"]

@@ -77,7 +77,7 @@ func SwapHalves(buf: []mut u8, mid: usize) {
 
 Two read-only views may overlap freely. Overlapping mutable views such as `buf[0..513]` alongside `buf[512..1024]`, repeated mutable borrows of the same buffer, or unrelated dynamic bounds (`buf[a..b]` and `buf[c..d]`) are rejected with `KD3002`.
 
-`split_at_mut` and `restrict` semantics lower `[]mut T` parameters to `T * restrict` in C23, letting `ftlc`, `gcc`, and `clang` emit clean non-aliasing vector code.
+`split_at_mut` and `restrict` semantics lower `[]mut T` parameters to `T * restrict` in native `bin` builds, letting `ftlc`, `gcc`, and `clang` emit clean non-aliasing vector code.
 
 ## Fixed Arrays, Slices, and String Views
 
@@ -125,11 +125,26 @@ linear struct Handle {
 
 func CloseHandle(h: Handle) {
     let _id: i32 = h.fd
+    let _ = h
 }
 
 func UseOnce(fd: i32) {
     let h: Handle = Handle.{ fd: fd }
     CloseHandle(h)
+}
+```
+
+And the corresponding leak rejected by `KD3101`:
+
+```kuda no_check
+pkg linear_leak
+
+linear struct Handle {
+    fd: i32,
+}
+
+func LeakHandle(fd: i32) {
+    let _h: Handle = Handle.{ fd: fd }
 }
 ```
 
@@ -164,7 +179,7 @@ func ProcessChunk(data: []u8) -> u64 {
 
 ### Default Fiber Stack Sizes
 
-Inside the C23 M:N fiber runtime (`--runtime=fibers`), Kuda chooses the default stack size based on reachable runtime features:
+Inside the native `bin` M:N fiber runtime (`--runtime=fibers`), Kuda chooses the default stack size based on reachable runtime features:
 
 | Workload | Default Fiber Stack | Notes |
 | --- | --- | --- |
@@ -172,7 +187,7 @@ Inside the C23 M:N fiber runtime (`--runtime=fibers`), Kuda chooses the default 
 | Durable `fs.*`, `net.*`, or `proc.run` | `32 KiB` | Automatically raised so path buffers and syscall frames never trip the stack canary |
 
 :::warning
-If you override `FiberStackBytes` manually below `4096 + feat.pathScratch` for code that touches filesystem paths, the C23 emitter fails compilation rather than risking a runtime stack overflow.
+If you override `FiberStackBytes` manually below `4096 + feat.pathScratch` for code that touches filesystem paths, the native emitter fails compilation rather than risking a runtime stack overflow.
 :::
 
 Verify budgets across an entire module with `kuda verify`:

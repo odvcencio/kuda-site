@@ -93,7 +93,7 @@ func Summary(i: usize) -> []u8 {
     if i == 13 { return b"Compile-time @mdpp and @mdpp_file, kuda md CLI, admonitions, and TOCs." }
     if i == 14 { return b".kdm components, 3-tier JS budgets, GSXM patches, HTTP/SSE/WS, and x.web." }
     if i == 15 { return b"x.scene3d, KSCN v2, KGPU v2, zero-import client.wasm, and WebGPU replay." }
-    if i == 16 { return b"All six backends (c23, wasm32, gopkg, portable, js, ptx), cells, and kudac." }
+    if i == 16 { return b"All six backends (bin, wasm32, gopkg, portable, js, ptx), cells, and kudac." }
     if i == 17 { return b"Full kuda CLI, KudaScript, kuda highlight, LSP 3.17, MCP, and supply chain." }
     if i == 18 { return b"Complete reference of all 16 embedded std.* modules." }
     if i == 19 { return b"Complete reference of all 7 embedded x.* modules." }

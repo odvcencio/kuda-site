@@ -39,8 +39,60 @@ func copyMsg(mut out: []mut u8, msg: []u8) -> usize {
     return n
 }
 
+func hasSubstr(hay: []u8, needle: []u8) -> bool {
+    if needle.len == 0 { return true }
+    if needle.len > hay.len { return false }
+    let limit = hay.len - needle.len + 1
+    for i in 0..limit {
+        var matched = true
+        for j in 0..needle.len {
+            if hay[i + j] != needle[j] {
+                matched = false
+                break
+            }
+        }
+        if matched { return true }
+    }
+    return false
+}
+
+func compileTimeFileReadDenied(src: []u8) -> bool {
+    return hasSubstr(src, b"@mdpp_file") ||
+        hasSubstr(src, b"@embed") ||
+        hasSubstr(src, b"@include")
+}
+
+func runSandboxDenied(src: []u8) -> bool {
+    return hasSubstr(src, b"/proc:") ||
+        hasSubstr(src, b"/net:") ||
+        hasSubstr(src, b"/fs:") ||
+        hasSubstr(src, b"/unsafe") ||
+        hasSubstr(src, b"/env") ||
+        hasSubstr(src, b"extern") ||
+        hasSubstr(src, b"fs.") ||
+        hasSubstr(src, b"net.") ||
+        hasSubstr(src, b"proc.") ||
+        hasSubstr(src, b"os.") ||
+        hasSubstr(src, b"unsafe")
+}
+
 func RunCompiler(kudaBin: str, mode: []u8, source: []u8, mut out: []mut u8) -> RunResult uses /fs:rw, /proc:exec {
     var r: RunResult
+    if compileTimeFileReadDenied(source) {
+        r.ok = false
+        r.exitCode = 126
+        r.label = b"Sandbox refused"
+        r.len = copyMsg(out, b"Playground blocks compile-time file read directives (@mdpp_file, @embed, @include).")
+        return r
+    }
+    if text.Equal(mode, b"run") && runSandboxDenied(source) {
+        r.ok = false
+        r.exitCode = 126
+        r.label = b"Sandbox refused"
+        r.len = copyMsg(out, b"Playground Run blocks sources referencing /proc:, /net:, /fs:, /unsafe, /env, fs., net., proc., os., unsafe, or extern. Use Check, Verify, or Binary instead.")
+        return r
+    }
+
     let srcPath: str = "/tmp/kuda-play-0.kd"
     if !writeSource(srcPath, source) {
         r.ok = false
@@ -61,12 +113,17 @@ func RunCompiler(kudaBin: str, mode: []u8, source: []u8, mut out: []mut u8) -> R
         args[0] = "fmt"
         args[1] = srcPath
         argc = 2
-    } else if text.Equal(mode, b"c23") {
+    } else if text.Equal(mode, b"run") {
+        args[0] = "run"
+        args[1] = "--no-cache"
+        args[2] = srcPath
+        argc = 3
+    } else if text.Equal(mode, b"bin") {
         args[0] = "build"
-        args[1] = "--target=c23"
+        args[1] = "--target=bin"
         args[2] = "--no-cache"
         args[3] = "-o"
-        args[4] = "/tmp/kuda-play-0.elf"
+        args[4] = "/tmp/kuda-play-0.bin"
         args[5] = srcPath
         argc = 6
     } else if text.Equal(mode, b"wasm32") {

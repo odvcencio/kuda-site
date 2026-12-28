@@ -57,7 +57,7 @@ Kuda separates real program output, structured diagnostic logging, and temporary
 
 1. **Program output (`uses /io/stdout:wo` or `/io/stderr:wo`)**: `print`, `println`, `eprint`, and `eprintln` with the matching capability row are always emitted and form part of the function's explicit authority contract.
 2. **Built-in zero-alloc logging (`log.debug`, `log.info`, `log.warn`, `log.error`)**: Always-on diagnostics written to `stderr` with **zero capability contagion** (no `uses /io/stderr:wo` required). Controlled at compile time via `--log-level=off|error|warn|info|debug` (default `info` in release builds, `debug` under `--debug`/`-g` or `kuda test`). Elided cleanly inside `@realtime` functions and when `--log-level=off`.
-3. **Debug-exempt bare `println`**: Bare `print`/`println` without `/io/stdout:wo` (and `eprint`/`eprintln` without `/io/stderr:wo`) are elided in default release builds (`debug == false`) and inside `@realtime` functions so `os_io=false` is preserved. They are emitted only with `--debug`/`-g` or `kuda test`.
+3. **Debug-exempt bare `println`**: Bare `print`/`println` without `/io/stdout:wo` (and `eprint`/`eprintln` without `/io/stderr:wo`) are elided in default release builds (`debug == false`) and inside `@realtime` functions so `os_io=false` is preserved. This is why `examples/hello_cell.kd` compiles to an exact `1,280 B` release ELF and prints output only when built with `--debug`/`-g`, run via `kuda test`, or updated to declare `uses /io/stdout:wo`.
 
 | Mechanism | Capability required | Default release | `--debug` / `kuda test` | `@realtime` |
 | --- | --- | --- | --- | --- |
@@ -89,8 +89,16 @@ allow = ["/fs/data:ro", "/clock:ro", "/proc:exec"]
 ```kuda no_check
 pkg missing_cap
 
-func illegal_open() -> ![]u8 {
-    return fs.read_file("/etc/hosts")
+func illegal_open() -> !usize {
+    arena a(4KiB) {
+        let data = fs.read_file(a, "/etc/hosts")?
+        return data.len
+    }
+}
+
+func main() -> i32 {
+    let _ = illegal_open()
+    return 0
 }
 ```
 
@@ -206,7 +214,7 @@ impl ReadOnly for Store {}
 @entry("data")
 impl ReadWrite for Store {}
 
-func widen_denied() -> !usize uses /store/data:ro {
+func widen_denied() -> !usize uses /store/data:rw {
     let ro = Store_open_data_as_ReadOnly()?;
     let rw: Grant<Store, ReadWrite> = delegate(&ro)?;
     clunk(rw);

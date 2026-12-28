@@ -2,7 +2,7 @@
 
 [[toc]]
 
-Most languages ask you to pick two of three properties: low-level memory control without garbage collection, fast and pleasant day-to-day ergonomics, and strong compile-time safety guarantees across deployments. Kuda (`δ&`, Delta Andromedae) is engineered to deliver all three from a single small specification by borrowing the cleanest ideas from Plan 9, Go, Swift, and verified C23.
+Most languages ask you to pick two of three properties: low-level memory control without garbage collection, fast and pleasant day-to-day ergonomics, and strong compile-time safety guarantees across deployments. Kuda (`δ&`, Delta Andromedae) is engineered to deliver all three from a single small specification by borrowing the cleanest ideas from Plan 9, Go, Swift, and verified native systems compilation.
 
 ## The Design Problem
 
@@ -12,7 +12,7 @@ Kuda collapses those boundaries by compiling one source language into one Typed 
 
 | Target | Backend | Primary Role |
 | --- | --- | --- |
-| `c23` | `emit/c23` | Tiny static ELFs (`1,280 B` minimum), M:N fibers, `epoll`, `proc.run`, native libs |
+| `bin` | `emit/c23` | Tiny static ELFs (`1,280 B` minimum), M:N fibers, `epoll`, `proc.run`, native libs |
 | `portable` | `emit/portable` | Zero-C `CGO_ENABLED=0` cross-builds across 9 platforms (`~100 ms` each) |
 | `gopkg` | `emit/gopkg` | Dual-mode Go package: `NOSPLIT` Plan 9 `.s` + pure-Go MIR twin for `-race` |
 | `wasm32` | `emit/wasm32` | Freestanding `wasm32` + `simd128` modules with zero WASI or libc |
@@ -74,14 +74,14 @@ In Kuda, type checking, ownership verification, capability checking, const evalu
       └──► emit/ptx       (CUDA PTX kernels)
 ```
 
-Because every backend consumes the exact same Typed MIR, Kuda runs differential parity suites across `miri`, `c23`, `wasm32`, `gopkg`, `portable`, and `js` simultaneously. A subtle shift bug, overflow trap, or iterator ordering mismatch is caught before merge.
+Because every backend consumes the exact same Typed MIR, Kuda runs differential parity suites across `miri`, `bin`, `wasm32`, `gopkg`, `portable`, and `js` simultaneously. A subtle shift bug, overflow trap, or iterator ordering mismatch is caught before merge.
 
 ## Strictly `GLR=0` Grammar
 
 A language meant for both humans and coding tools must parse unambiguously, quickly, and reproducibly. Kuda's grammar (`grammar/grammar.go`) compiles to a compact binary blob (`grammar/kuda.bin`, `30,895 B` with `1,295` states and `351` symbols) with **zero GLR conflicts** (`glr_conflicts=0`).
 
 - Zero external C scanner code is required.
-- The exact same `kuda.bin` blob drives Go `frontend/`, the freestanding C23 parser (`emit/c23parser`, `100/100` parity at `88+ MB/s`), `lsp`, `gotreesitter` syntax highlighting, and the self-hosted `kudac` compiler.
+- The exact same `kuda.bin` blob drives Go `frontend/`, the freestanding native parser (`emit/c23parser`, `100/100` parity at `88+ MB/s`), `lsp`, `gotreesitter` syntax highlighting, and the self-hosted `kudac` compiler.
 - Ambiguous constructs and legacy aliases are rejected outright rather than patched with fragile parser hacks.
 
 ## Core Architectural Invariants

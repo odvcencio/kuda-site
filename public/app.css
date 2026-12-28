@@ -262,7 +262,15 @@ main { flex: 1 0 auto; width: 100%; }
 .tk-prop, .hl-prop { color: #e2e8f0; }
 .tk-param, .hl-param { color: #fde68a; }
 .tk-ns, .hl-ns { color: #a5b4fc; }
-.tk-op, .hl-op { color: #cbd5e1; }
+.tk-op, .hl-op, .hl-operator { color: #cbd5e1; }
+.tk-tag { color: #fda4af; }
+.hl-keyword { color: #fbbf24; font-weight: 500; }
+.hl-type { color: #7dd3fc; }
+.hl-function { color: #67e8f9; }
+.hl-string { color: #86efac; }
+.hl-number { color: #fdba74; }
+.hl-comment { color: var(--comment); font-style: italic; }
+.hl-punctuation { color: #94a3b8; }
 
 /* Markdown++ TOC & Admonitions */
 .toc, .mdpp-toc {
@@ -346,6 +354,7 @@ main { flex: 1 0 auto; width: 100%; }
   color: var(--ink);
   pointer-events: none;
   background: var(--surface);
+  scrollbar-gutter: stable;
 }
 
 .editor-stage textarea.code-input {
@@ -353,8 +362,10 @@ main { flex: 1 0 auto; width: 100%; }
   z-index: 1;
   background: transparent;
   color: transparent;
+  -webkit-text-fill-color: transparent;
   caret-color: var(--accent-hover);
-  resize: vertical;
+  resize: none;
+  scrollbar-gutter: stable;
 }
 
 .editor-stage textarea.code-input::selection {
@@ -454,6 +465,96 @@ main { flex: 1 0 auto; width: 100%; }
   color: var(--ink);
 }
 
+.scene-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.125rem;
+}
+
+.scene-pill {
+  min-height: 44px;
+  padding: 0 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 160ms var(--ease), border-color 160ms var(--ease), background 160ms var(--ease);
+}
+
+.scene-pill:hover {
+  color: var(--ink);
+  border-color: var(--muted);
+}
+
+.scene-pill.active {
+  color: var(--ink);
+  background: rgba(245, 158, 11, 0.14);
+  border-color: var(--accent);
+}
+
+.scene-toggles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.scene-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: var(--text-sm);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.scene-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+.scene-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.scene-action-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.scene-btn {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 160ms var(--ease), background 160ms var(--ease);
+}
+
+.scene-btn:hover {
+  border-color: var(--accent);
+  background: rgba(245, 158, 11, 0.08);
+}
+
 .scene-field input[type="range"] {
   width: 100%;
   accent-color: var(--accent);
@@ -551,6 +652,11 @@ main { flex: 1 0 auto; width: 100%; }
     font-size: 16px;
   }
   .scene-shell { padding: 1.25rem 1rem 2.5rem; }
+  .scene-pills {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .scene-pill { padding: 0.5rem 0.625rem; font-size: 0.8125rem; }
   .scene-stage { aspect-ratio: 4 / 3; }
   .scene-hud {
     position: static;
@@ -1014,19 +1120,6 @@ main { flex: 1 0 auto; width: 100%; }
 .status-pass { color: var(--pass); font-weight: 600; }
 .status-fail { color: var(--fail); font-weight: 600; }
 
-textarea.code-input {
-  width: 100%;
-  min-height: 460px;
-  padding: 1rem 1.125rem;
-  border: 0;
-  resize: vertical;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--text-sm);
-  line-height: 1.65;
-  tab-size: 4;
-}
-
 .play-output {
   margin: 0;
   padding: 1rem 1.125rem;
@@ -1170,7 +1263,9 @@ textarea.code-input {
     border-top: 1px solid var(--border);
   }
 
-  textarea.code-input,
+  .editor-stage,
+  .editor-stage pre.source-highlight,
+  .editor-stage textarea.code-input,
   .play-output {
     min-height: 300px;
   }
@@ -1231,7 +1326,7 @@ textarea.code-input {
   .mode-group {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .mode-option { min-width: 0; }
   .mode-option span {

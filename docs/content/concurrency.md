@@ -1,16 +1,16 @@
 # Concurrency and Resource Budgets
 
-Kuda provides structured, data-race-free concurrency with bounded resource budgets across native C23, portable Go, and server runtimes. Parallel work executes inside lexical `par { ... }` fork-join blocks, communicates over typed `chan<T>` channels or lock-free atomics, and coordinates timeouts through `alt` selection.
+Kuda provides structured, data-race-free concurrency with bounded resource budgets across native `bin`, portable Go, and server runtimes. Parallel work executes inside lexical `par { ... }` fork-join blocks, communicates over typed `chan<T>` channels or lock-free atomics, and coordinates timeouts through `alt` selection.
 
 [[toc]]
 
 ## Runtimes and Platform Matrix
 
-The C23 backend ships with two selectable execution runtimes alongside the zero-C portable builder and the direct native backend:
+The native `bin` backend ships with two selectable execution runtimes alongside the zero-C portable builder and the direct native backend:
 
 | Mode | Flag / Target | Scheduler & I/O | Default Fiber Stack |
 | --- | --- | --- | --- |
-| M:N work-stealing fibers | `--runtime=fibers` (default C23) | Cooperative + Linux `epoll` netpoll | `4 KiB` compute, `8 KiB` path helpers, `32 KiB` durable FS/net |
+| M:N work-stealing fibers | `--runtime=fibers` (default `bin`) | Cooperative + Linux `epoll` netpoll | `4 KiB` compute, `8 KiB` path helpers, `32 KiB` durable FS/net |
 | OS pthread workers | `--runtime=pthread` | Native OS threads (`pthread` / `CreateThread`) | OS thread stack |
 | Zero-C portable Go | `--cc=portable` | Goroutines across 9 OS/arch targets | Go managed stack |
 | Direct native | `--target=native` | Single-threaded executable emission | Native stack |
@@ -18,12 +18,12 @@ The C23 backend ships with two selectable execution runtimes alongside the zero-
 Compute fibers default to **4 KiB** of stack. A module that passes paths to ordinary file or mapping helpers reserves **8 KiB** per fiber to fit the 4 KiB path buffer. Durable filesystem and network modules default to **32 KiB** per fiber. The emitter rejects explicit stack sizes smaller than the required path buffers plus the base 4 KiB.
 
 :::note
-The direct native backend (`--target=native`) currently targets single-threaded code. Use the C23 backend (`--target=c23`) or portable Go backend (`--cc=portable`) for `par`, `chan<T>`, and `alt`.
+The direct native backend (`--target=native`) currently targets single-threaded code. Use the default `bin` target (`--target=bin`) or portable Go backend (`--cc=portable`) for `par`, `chan<T>`, and `alt`.
 :::
 
-### Cross-Platform C23 Support
+### Cross-Platform Native Support
 
-Kuda targets 6 native C23 platforms across 4 C compilers (`ftlc`, `zig cc`, `clang`, `gcc`):
+Kuda targets 6 native platforms across 4 C compilers (`ftlc`, `zig cc`, `clang`, `gcc`):
 
 - `linux/amd64` (prefers `ftlc`, produces `1,280 B` `hello_cell` and `6,400 B` `kdgrep`)
 - `linux/arm64` (`zig cc`, static musl ELF64)
@@ -33,8 +33,8 @@ Kuda targets 6 native C23 platforms across 4 C compilers (`ftlc`, `zig cc`, `cla
 Platform primitives guard x86-64 inline assembly strictly to Linux x86-64. Non-x86 and non-Linux builds use `getrandom(2)` on Linux arm64, `arc4random_buf` on macOS, and `SystemFunction036`, `QueryPerformanceCounter`, `SRWLOCK`, `CONDITION_VARIABLE`, and `CreateThread` on Windows.
 
 ```sh
-kuda build --target=c23 --runtime=fibers app.kd -o dist/app
-kuda build --target=c23 --runtime=pthread app.kd -o dist/app-pthread
+kuda build --target=bin --runtime=fibers app.kd -o dist/app
+kuda build --target=bin --runtime=pthread app.kd -o dist/app-pthread
 kuda build --platform=linux/arm64,darwin/arm64,windows/amd64 --cc=zig app.kd -o dist/app
 kuda build --cc=portable --platform=darwin/arm64,plan9/amd64,wasip1/wasm app.kd -o dist/app
 ```
@@ -109,13 +109,13 @@ func race_reply(a: chan<i64>, b: chan<i64>) -> i64 {
 }
 ```
 
-In C23, `timeout(dur)` lowers to `pthread_cond_timedwait` on POSIX and `SleepConditionVariableSRW` on Windows. In portable Go, it lowers to `<-time.After(time.Duration(dur))`.
+In native `bin` builds, `timeout(dur)` lowers to `pthread_cond_timedwait` on POSIX and `SleepConditionVariableSRW` on Windows. In portable Go, it lowers to `<-time.After(time.Duration(dur))`.
 
 ## Lock-Free Atomics and Cancellation
 
 When branches must share counters or cooperative cancellation flags, Kuda provides zero-allocation hardware primitives:
 
-| Primitive | Capability | C23 Lowering | Portable Go Lowering |
+| Primitive | Capability | Native (`bin`) Lowering | Portable Go Lowering |
 | --- | --- | --- | --- |
 | `atomic.load_i64`, `atomic.store_i64` | Pure | `__atomic_*` builtins | `sync/atomic` |
 | `atomic.add_i64`, `atomic.sub_i64` | Pure | `__atomic_fetch_add` / `sub` (returns old value) | `sync/atomic` (returns old value) |
@@ -189,7 +189,7 @@ func batch_job(workers: usize) -> i64 {
 | `disk_write` | Active smallest ceiling across nested calls and cleanups | Runtime `err=28` (`ENOSPC`) |
 
 :::tip
-The C23, portable, and direct native backends enforce the smallest active `@budget(disk_write = ...)` ceiling through nested calls and deferred cleanups. A zero-byte ceiling rejects nonempty writes. Calling `disk.set_write_budget(0B)` clears only the separate process-wide limit.
+The `bin`, portable, and direct native backends enforce the smallest active `@budget(disk_write = ...)` ceiling through nested calls and deferred cleanups. A zero-byte ceiling rejects nonempty writes. Calling `disk.set_write_budget(0B)` clears only the separate process-wide limit.
 :::
 
 ## Static Deadlock Verification

@@ -26,7 +26,7 @@ Run `kuda fix --json file.kd` to retrieve structured AutoFix edits for diagnosti
 | `KD6xxx` | Kuda Markup `.kdm` Components | 11 |
 | `KD7xxx` | Lint and Architecture Guards | 9 |
 | `KD8xxx` | Verification, MIRI, Testing, and Tooling | 27 |
-| `KD9xxx` | KD9xxx | 1 |
+| `KD9xxx` | Internal / Reserved | 1 |
 
 ## Syntax and Grammar (`KD1xxx`)
 
@@ -47,7 +47,7 @@ Run `kuda fix --json file.kd` to retrieve structured AutoFix edits for diagnosti
 | `KD2004` | `error` | `type` | Duplicate struct field or type mismatch | Keep struct field names unique and ensure expressions match their declared parameter, field, condition, or return types. |
 | `KD2005` | `error` | `type` | Unknown type or unimported package | Fix the type spelling, declare the type in the module, or add the missing `import` declaration. |
 | `KD2006` | `error` | `type` | Wrong argument count | Pass the exact number of arguments required by the callee signature. |
-| `KD2010` | `error` | `attribute` | Unknown @target backend | Use one or more supported `@target` names: `c23`, `gopkg`, `wasm32`, `js`, or `all`. |
+| `KD2010` | `error` | `attribute` | Unknown @target backend | Use one or more supported `@target` names: `bin`, `gopkg`, `wasm32`, `js`, or `all`. |
 | `KD2015` | `error` | `type` | Type mismatch | Change the expression type, fix the annotation, or perform an explicit cast (`as T`) when a conversion is intended. |
 | `KD2020` | `error` | `type` | Non-boolean condition | Write an explicit boolean comparison such as `n != 0` or `flag == true`. |
 | `KD2030` | `error` | `type` | Unknown struct field | Correct the field name to match the struct definition, or add the field to the struct. |
@@ -66,7 +66,7 @@ Run `kuda fix --json file.kd` to retrieve structured AutoFix edits for diagnosti
 | `KD2411` | `error` | `type` | Incompatible portable SIMD operands, mask, or index shape | Match operand element types, lane counts, Mask<N> widths, and [N]u32 index arrays. |
 | `KD2412` | `error` | `type` | Non-constant or out-of-range SIMD shuffle index | Supply N constant integer indices in [0, 2*N). |
 | `KD2413` | `error` | `type` | Unsupported SIMD saturating or reduction operation | Use integer vectors for saturating ops and Vec<T, N> for reductions. |
-| `KD2414` | `error` | `type` | Requested SIMD CPU feature unavailable for target | Pass --simd=auto, --simd=scalar, or a feature matching the target (avx2/neon for c23/gopkg/native, simd128 for wasm32/js). |
+| `KD2414` | `error` | `type` | Requested SIMD CPU feature unavailable for target | Pass --simd=auto, --simd=scalar, or a feature matching the target (avx2/neon for bin/gopkg/native, simd128 for wasm32/js). |
 | `KD2501` | `error` | `generics` | Generic type argument arity mismatch | Provide one concrete type argument for each declared type parameter `<T, U, ...>`. |
 | `KD2502` | `error` | `generics` | Conflicting generic type inference | Ensure all arguments mapped to the same type parameter share the same concrete type or cast explicitly. |
 | `KD2503` | `error` | `generics` | Uninferred generic type parameter | Add an explicit concrete type annotation on the binding, e.g. `let b: Box<i64> = Box.{ val: 1i64 };`. |
@@ -74,7 +74,7 @@ Run `kuda fix --json file.kd` to retrieve structured AutoFix edits for diagnosti
 | `KD2505` | `error` | `contracts` | @prove_elided check could not be proven static | Add a dominating `@requires(...)` precondition or guard branch establishing `0 <= i < xs.len` / `d != 0`, or remove `@prove_elided` if the runtime check is intended. |
 | `KD2601` | `error` | `contracts` | Invalid @requires or @ensures contract | Write a valid boolean expression over parameters (and `result` in non-void `@ensures`), quoting compound expressions such as `@requires(\"a > 0 && b != 0\")`. |
 | `KD2602` | `error` | `autodiff` | Invalid @grad function signature or effect | Keep `@grad` functions pure (no `uses` rows) and return `f64` or `f32`. |
-| `KD2701` | `error` | `fsm` | Invalid @fsm or @transition specification | Declare `@fsm(initial = <State>, terminal = \"...\")` and quote every edge as `\"From -> To\"` or `\"From -> To1  |
+| `KD2701` | `error` | `fsm` | Invalid @fsm or @transition specification | Declare `@fsm(initial = <State>, terminal = \"...\")` and quote every edge as `\"From -> To\"` or `\"From -> To1 \| To2\"` using declared enum variants. |
 | `KD2702` | `error` | `fsm` | Unreachable @fsm state | Add a `@transition` path from `initial` reaching the variant, or remove the unreachable variant. |
 | `KD2703` | `error` | `fsm` | Non-terminal dead-end @fsm state | Add an outgoing `@transition` edge from the state, or mark it as terminal in `@fsm(terminal = \"...\")`. |
 | `KD2801` | `error` | `traits` | Missing required trait method | Implement every abstract method required by the trait (or provide a default body on the trait). |
@@ -226,7 +226,7 @@ Run `kuda fix --json file.kd` to retrieve structured AutoFix edits for diagnosti
 
 | Code | Severity | Category | Summary | Remediation |
 | --- | --- | --- | --- | --- |
-| `KD9000` | `error` | `backend` | C23 / ftlc backend diagnostic | Inspect the attached `ftlc` message, notes, and `#line`-mapped source location to resolve the backend error. |
+| `KD9000` | `error` | `backend` | Native / ftlc backend diagnostic | Inspect the attached `ftlc` message, notes, and `#line`-mapped source location to resolve the backend error. |
 
 ## Example Diagnostic Inspection
 

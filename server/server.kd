@@ -41,7 +41,8 @@ func isValidMode(mode: []u8) -> bool {
     return text.Equal(mode, b"check") ||
         text.Equal(mode, b"verify") ||
         text.Equal(mode, b"fmt") ||
-        text.Equal(mode, b"c23") ||
+        text.Equal(mode, b"run") ||
+        text.Equal(mode, b"bin") ||
         text.Equal(mode, b"wasm32")
 }
 

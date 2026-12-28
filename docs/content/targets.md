@@ -6,22 +6,27 @@ Every Kuda program is checked once, lowered to a single Typed MIR (`ir/`), and e
 
 | Target | Package | Primary output | Typical use |
 | --- | --- | --- | --- |
-| `c23` | `emit/c23` | GNU23 C compiled via `ftlc`, `zig cc`, `clang`, or `gcc` | Static ELFs, M:N fibers, `cells` sandboxes, CLI tools |
+| `bin` | `emit/c23` | Default native executable via `ftlc`, `zig cc`, `clang`, or `gcc` (or zero-C `--cc=native`) | Static ELFs, M:N fibers, `cells` sandboxes, CLI tools |
 | `wasm32` | `emit/wasm32` | Freestanding WebAssembly + `simd128` | Zero-import browser islands, WebGPU encoders, policies |
 | `gopkg` | `emit/gopkg` | `CGO_ENABLED=0` Go package (Plan 9 `.s` + pure-Go twin) | Hot kernels inside Go codebases without CGo |
 | `portable` | `emit/portable` | Pure-Go cross-builder (`9` OS/arch targets) | Zero-C builds for Plan 9, FreeBSD, macOS, Windows, WASI |
 | `js` | `emit/js` | Minified `@target(js)` MIR ES2022 modules | Core `boot.js` and lazy KGPU v2 `gpu.js` |
 | `ptx` | `emit/ptx` | CUDA PTX compute kernels (`sm_90`, `sm_120`) | Parallel loops, reductions, bfloat16, argmax, warp top-k |
 
-## Native C23 Backend (`emit/c23`)
+## Default Native Binary Backend (`bin`)
 
-The default `c23` target emits strict portable GNU23 C compatible with `ftlc`, `zig cc`, `clang`, and `gcc` across six native platforms (`linux`, `darwin`, and `windows` on `amd64` and `arm64`). Runtime subsystems are strictly opt-in so small programs carry zero dead runtime bytes.
+The default `bin` target (implemented in `emit/c23`) emits native executables via `ftlc`, `zig cc`, `clang`, or `gcc` across six platforms (`linux`, `darwin`, and `windows` on `amd64` and `arm64`), or directly with zero C compiler via `--cc=native`. Output extensions (`.wasm`, `.js`, `.ptx`) infer their target automatically when `--target` is omitted. Runtime subsystems are strictly opt-in so small programs carry zero dead runtime bytes.
 
 ```sh
-kuda build --target=c23 -o dist/hello examples/hello_cell.kd
-kuda build --target=c23 --profile=freestanding -o dist/tiny kernel.kd
-kuda build --target=c23 --platform=all --attest -o dist/app .
+kuda build -o dist/hello examples/hello_cell.kd
+kuda build --target=bin --profile=freestanding -o dist/tiny kernel.kd
+kuda build --platform=linux/amd64,darwin/arm64,windows/amd64 -o dist/app .
+kuda build --platform=all --attest -o dist/app .
 ```
+
+:::note
+`examples/hello_cell.kd` builds to an exact `1,280 B` static ELF in release mode because bare `println` calls without `uses /io/stdout:wo` are debug-exempt and elided when `debug == false`. Build with `--debug` or add `uses /io/stdout:wo` to emit stdout in release binaries.
+:::
 
 ### Opt-in runtime components
 
@@ -31,7 +36,7 @@ kuda build --target=c23 --platform=all --attest -o dist/app .
 - **Process execution (`proc.run`)**: Enabled only when a module calls `proc.run` under `uses /proc:exec`. Uses `fork` and `execv` with zero shell invocation, bounded stack `argv` (up to 32 arguments), non-blocking `poll` pipes, and `CLOCK_MONOTONIC` timeout enforcement returning errno `110` (`ETIMEDOUT`).
 - **Capability Grant tables**: Fixed 256-entry tables outside fiber stacks, emitted only when a module declares or uses `Grant<Schema, Interface>` handles.
 
-### C23 optimization and verification flags
+### Native `bin` optimization and verification flags
 
 | Flag | Purpose |
 | --- | --- |
@@ -59,7 +64,7 @@ kuda build --target=wasm32 -o dist/client.wasm client.kd
 - Pure compute modules and browser islands emit zero host imports.
 - Linear `Grant` handles pack `{slot: u32, generation: u32}` into `i64` values and import `env.kd_grant_*` only when reachable.
 - `proc.run` returns errno `95` (`EOPNOTSUPP`) cleanly without synthesizing host imports.
-- Wide `i128` and `u128` values, closures, fused iterators, rich error unions, and `Vec<T, N>` vectors execute identically to native `c23` builds.
+- Wide `i128` and `u128` values, closures, fused iterators, rich error unions, and `Vec<T, N>` vectors execute identically to native `bin` builds.
 
 ```kuda
 pkg wasm_kernel
@@ -160,8 +165,8 @@ Sealed `CELLBIN\x01` artifacts begin with a compile-time verified `152 B` header
 
 Kuda ships a self-hosted compiler written entirely in Kuda (`selfhost/compiler.kd`) alongside the full native `kudac` CLI (`kudac/`).
 
-- **Bootstrap fixed point**: Stage 0 (Go compiler) compiles `selfhost/compiler.kd` into Stage 1, Stage 1 emits Stage 2, and Stage 2 emits Stage 3. Both C23 source (`253,095 B`) and static ELF binaries (`116,224 B`) match bit-for-bit (`sha256(stage2) == sha256(stage3)`), with `75/75` functions verified `allocates: null`.
-- **Stage-2 C23 batch parser (`emit/c23parser`)**: Passes `100/100` byte-exact CST S-expression parity against `gotreesitter` with zero engine allocations or syscalls.
+- **Bootstrap fixed point**: Stage 0 (Go compiler) compiles `selfhost/compiler.kd` into Stage 1, Stage 1 emits Stage 2, and Stage 2 emits Stage 3. Both emitted source (`253,095 B`) and static ELF binaries (`116,224 B`) match bit-for-bit (`sha256(stage2) == sha256(stage3)`), with `75/75` functions verified `allocates: null`.
+- **Stage-2 native batch parser (`emit/c23parser`)**: Passes `100/100` byte-exact CST S-expression parity against `gotreesitter` with zero engine allocations or syscalls.
 - **Native `kudac` CLI**: Achieves `33/33` oracle parity with the Go CLI on `check`, `lint`, `fmt`, `verify`, `pkg`, `build`, and `version`, producing a static ELF over `100x` smaller than the Go binary with standalone native LSP and MCP servers.
 
 ```sh

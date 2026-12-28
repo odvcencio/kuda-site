@@ -111,7 +111,7 @@ func Probe(x: i64) -> i64 {
 }
 ```
 
-On the JavaScript backend, typed error sets emit zero exception-throwing `__kd$Failure` allocations, maintaining parity with `c23`, `wasm32`, `gopkg`, `portable`, and `miri`.
+On the JavaScript backend, typed error sets emit zero exception-throwing `__kd$Failure` allocations, maintaining parity with `bin`, `wasm32`, `gopkg`, `portable`, and `miri`.
 
 ## Optionals (`?T`) and Coalescing (`??`)
 
