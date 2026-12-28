@@ -26,7 +26,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: kuda-site
-          image: harbor.draco.quest/orchard/kuda-site@sha256:0dfd3e68f0b4d4d63d1d20648a0dd5f9495c0afd447e80e8d69f9819b6636c75
+          image: harbor.draco.quest/orchard/kuda-site@sha256:7d815b340c1d867e243c4d9607adfa52bf2cd9e327ba23ad54e51d46576f51fb
           imagePullPolicy: Always
           ports:
             - containerPort: 8080

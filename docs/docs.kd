@@ -114,28 +114,28 @@ func Find(slug: []u8) -> usize {
 }
 
 func htmlFor(idx: usize) -> []u8 {
-    if idx == 0 { return @mdpp_file("docs/content/getting-started.md") }
-    if idx == 1 { return @mdpp_file("docs/content/tour.md") }
-    if idx == 2 { return @mdpp_file("docs/content/why-kuda.md") }
-    if idx == 3 { return @mdpp_file("docs/content/types-and-wire.md") }
-    if idx == 4 { return @mdpp_file("docs/content/generics-and-traits.md") }
-    if idx == 5 { return @mdpp_file("docs/content/closures-and-iterators.md") }
-    if idx == 6 { return @mdpp_file("docs/content/memory-and-borrows.md") }
-    if idx == 7 { return @mdpp_file("docs/content/errors-and-recovery.md") }
-    if idx == 8 { return @mdpp_file("docs/content/concurrency.md") }
-    if idx == 9 { return @mdpp_file("docs/content/simd-and-math.md") }
-    if idx == 10 { return @mdpp_file("docs/content/capabilities.md") }
-    if idx == 11 { return @mdpp_file("docs/content/verification.md") }
-    if idx == 12 { return @mdpp_file("docs/content/testing.md") }
-    if idx == 13 { return @mdpp_file("docs/content/markdown-and-docs.md") }
-    if idx == 14 { return @mdpp_file("docs/content/web-and-kdm.md") }
-    if idx == 15 { return @mdpp_file("docs/content/scene3d.md") }
-    if idx == 16 { return @mdpp_file("docs/content/targets.md") }
-    if idx == 17 { return @mdpp_file("docs/content/tooling.md") }
-    if idx == 18 { return @mdpp_file("docs/content/stdlib.md") }
-    if idx == 19 { return @mdpp_file("docs/content/x-modules.md") }
-    if idx == 20 { return @mdpp_file("docs/content/diagnostics.md") }
-    return @mdpp_file("docs/content/spec.md")
+    if idx == 0 { return @mdpp_file("content/getting-started.md") }
+    if idx == 1 { return @mdpp_file("content/tour.md") }
+    if idx == 2 { return @mdpp_file("content/why-kuda.md") }
+    if idx == 3 { return @mdpp_file("content/types-and-wire.md") }
+    if idx == 4 { return @mdpp_file("content/generics-and-traits.md") }
+    if idx == 5 { return @mdpp_file("content/closures-and-iterators.md") }
+    if idx == 6 { return @mdpp_file("content/memory-and-borrows.md") }
+    if idx == 7 { return @mdpp_file("content/errors-and-recovery.md") }
+    if idx == 8 { return @mdpp_file("content/concurrency.md") }
+    if idx == 9 { return @mdpp_file("content/simd-and-math.md") }
+    if idx == 10 { return @mdpp_file("content/capabilities.md") }
+    if idx == 11 { return @mdpp_file("content/verification.md") }
+    if idx == 12 { return @mdpp_file("content/testing.md") }
+    if idx == 13 { return @mdpp_file("content/markdown-and-docs.md") }
+    if idx == 14 { return @mdpp_file("content/web-and-kdm.md") }
+    if idx == 15 { return @mdpp_file("content/scene3d.md") }
+    if idx == 16 { return @mdpp_file("content/targets.md") }
+    if idx == 17 { return @mdpp_file("content/tooling.md") }
+    if idx == 18 { return @mdpp_file("content/stdlib.md") }
+    if idx == 19 { return @mdpp_file("content/x-modules.md") }
+    if idx == 20 { return @mdpp_file("content/diagnostics.md") }
+    return @mdpp_file("content/spec.md")
 }
 
 func StreamBody(fd: i32, idx: usize) -> bool uses /net:rw {

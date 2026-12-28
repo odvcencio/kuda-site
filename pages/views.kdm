@@ -1,0 +1,182 @@
+package kuda_site.pages
+
+@stream component LandingHeroHead() {
+  <div class="hero-mark-wrap">
+    <img class="hero-mark" src="/assets/brand/kuda-mark-transparent-dark.svg" alt="Kuda Delta Andromedae mark" width="176" height="176" />
+    <h1>Systems, web, and 3D in one verified language.</h1>
+    <p class="hero-sub">Zero garbage collection, Plan 9 capabilities, and formal proofs compiled to native ELFs, WebAssembly, Go, JavaScript, and PTX.</p>
+    <a class="cta-primary" href="/playground">Open the playground</a>
+  </div>
+}
+
+@stream component LandingMemoryCopy() {
+  <div class="split-copy">
+    <h2>Tiny static binaries without garbage collection</h2>
+    <p>Every allocation is explicit, scoped to a lexical arena, or proved absent before linking. Borrowed slices and scoped view structs keep memory safety without lifetime annotations.</p>
+    <ul class="quiet-list">
+      <li><strong>hello_cell.kd</strong><span>1,280 B static ELF, zero alloc</span></li>
+      <li><strong>Default fiber stack</strong><span>4 KiB pure, 32 KiB with I/O</span></li>
+      <li><strong>Disjoint borrows</strong><span>split_at_mut and restrict</span></li>
+    </ul>
+    <a class="text-link" href="/docs/memory-and-borrows">Read the memory model</a>
+  </div>
+}
+
+@stream component LandingExpressiveCopy() {
+  <div class="split-copy">
+    <h2>Expressive types that lower to tight loops</h2>
+    <p>Kuda v0.11.0 pairs native 128-bit integers, const generics, portable SIMD vectors, and rich error unions with zero-allocation closures fused before code generation.</p>
+    <ul class="quiet-list">
+      <li><strong>Wide integers</strong><span>Native i128, u128, mul_hi, mul_wide</span></li>
+      <li><strong>Portable SIMD</strong><span>Vec&lt;T, N&gt;, Mask&lt;N&gt;, scalar fallback</span></li>
+      <li><strong>Error handling</strong><span>guard, errdefer, caller-buffered .context()</span></li>
+    </ul>
+    <a class="text-link" href="/docs/types-and-wire">Explore the type system</a>
+  </div>
+}
+
+@stream component LandingVerifyCopy() {
+  <div class="split-copy">
+    <h2>Explicit capabilities and checkable proofs</h2>
+    <p>Functions carry no ambient authority. External effects appear in the uses row, narrow through generational Grant handles, and feed directly into static verification and deterministic build receipts.</p>
+    <ul class="quiet-list">
+      <li><strong>Grammar blob</strong><span>32,572 B, 1,343 states, GLR=0</span></li>
+      <li><strong>Diagnostic catalog</strong><span>155 KDxxxx codes with examples</span></li>
+      <li><strong>Fusion verifier</strong><span>Independent loop proof in v2 receipts</span></li>
+    </ul>
+    <a class="text-link" href="/docs/verification">Inspect verification proofs</a>
+  </div>
+}
+
+@stream component LandingTargets() {
+  <section class="band">
+    <div class="band-head">
+      <h2>One Typed MIR, six compilation targets</h2>
+      <p>Compile the same checked program to static native binaries, freestanding WebAssembly, pure Go packages, portable cross-builds, minimal browser ES modules, or CUDA PTX kernels.</p>
+    </div>
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Target</th><th>Backend</th><th>What it emits</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>bin</td><td>emit/c23</td><td>Default native executable via ftlc, zig cc, clang, or gcc with M:N fibers, Linux epoll netpoll, and 1,280 B static ELFs.</td></tr>
+          <tr><td>wasm32</td><td>emit/wasm32</td><td>Freestanding WebAssembly with simd128 and zero WASI or libc imports.</td></tr>
+          <tr><td>gopkg</td><td>emit/gopkg</td><td>CGO_ENABLED=0 Go packages pairing Plan 9 assembly leaves with a pure-Go twin for race checks.</td></tr>
+          <tr><td>portable</td><td>emit/portable</td><td>Zero-C cross-platform builder across 9 targets including Plan 9, FreeBSD, macOS, Windows, and wasip1.</td></tr>
+          <tr><td>js</td><td>emit/js</td><td>Pure MIR ES2022 split runtime: boot.js (3,787 B gzip) plus lazy-loaded KGPU v2 gpu.js (4,607 B gzip).</td></tr>
+          <tr><td>ptx</td><td>emit/ptx</td><td>CUDA PTX compute kernels for parallel loops, reductions, bfloat16, argmax, and warp top-k.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+}
+
+@stream component LandingClosing() {
+  <section class="closing-band">
+    <div>
+      <h2>Test the real compiler in your browser</h2>
+      <p>Run kuda check, verify, fmt, run, native binary builds, or WebAssembly builds directly against Kuda v0.11.0 with zero local setup.</p>
+    </div>
+    <a class="cta-primary" href="/playground">Open the playground</a>
+  </section>
+}
+
+@stream component Scene3DBody() {
+  <section class="scene-shell">
+    <div class="scene-head">
+      <h1>Scene3D WebGPU demo</h1>
+      <p>Zero-import Kuda WebAssembly streaming four procedural KGPU v2 scenes with 3-point lighting and Canvas2D fallback.</p>
+    </div>
+    <div class="scene-pills" role="group" aria-label="Scene presets">
+      <button class="scene-pill active" type="button" data-scene-preset="0" aria-pressed="true">Andromeda Constellation</button>
+      <button class="scene-pill" type="button" data-scene-preset="1" aria-pressed="false">Shimu Torus Knot</button>
+      <button class="scene-pill" type="button" data-scene-preset="2" aria-pressed="false">Harmonic Wave Field</button>
+      <button class="scene-pill" type="button" data-scene-preset="3" aria-pressed="false">Double Helix</button>
+    </div>
+    <div class="scene-grid">
+      <div class="scene-stage">
+        <canvas id="scene-canvas" width="960" height="600" aria-label="Interactive Kuda 3D scene"></canvas>
+        <div class="scene-hud">
+          <span>Renderer: <strong id="hud-renderer">Loading</strong></span>
+          <span>FPS: <strong id="hud-fps">0</strong></span>
+          <span>KGPU v2: <strong id="hud-bytes">0 B</strong></span>
+          <span>Instances: <strong id="hud-instances">96</strong></span>
+          <span>Tris: <strong id="hud-tris">0</strong></span>
+          <span>WASM: <strong id="hud-wasm-us">0 us</strong></span>
+          <span>Imports: <strong id="hud-imports">0</strong></span>
+        </div>
+      </div>
+      <aside class="scene-panel" aria-label="Scene controls">
+        <div class="scene-field">
+          <label for="ctrl-preset">Scene preset</label>
+          <div class="select-wrap">
+            <select id="ctrl-preset">
+              <option value="0">Andromeda Constellation</option>
+              <option value="1">Shimu Torus Knot</option>
+              <option value="2">Harmonic Wave Field</option>
+              <option value="3">Double Helix</option>
+            </select>
+            <svg class="select-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+        </div>
+        <div class="scene-field">
+          <label for="ctrl-finish">Material finish</label>
+          <div class="select-wrap">
+            <select id="ctrl-finish">
+              <option value="0">Polished Gold</option>
+              <option value="1">Brushed Titanium</option>
+              <option value="2">Obsidian and Neon</option>
+              <option value="3">Iridescent Aurora</option>
+            </select>
+            <svg class="select-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+        </div>
+        <div class="scene-field">
+          <label for="ctrl-instances">Instances (32 to 144)</label>
+          <input id="ctrl-instances" type="range" min="32" max="144" step="4" value="96" />
+        </div>
+        <div class="scene-field">
+          <label for="ctrl-speed">Orbit speed</label>
+          <input id="ctrl-speed" type="range" min="0" max="2.5" step="0.05" value="1" />
+        </div>
+        <div class="scene-field">
+          <label for="ctrl-scale">Scale</label>
+          <input id="ctrl-scale" type="range" min="0.6" max="1.35" step="0.05" value="1" />
+        </div>
+        <div class="scene-toggles">
+          <label class="scene-check"><input id="ctrl-wireframe" type="checkbox" /><span>Wireframe</span></label>
+          <label class="scene-check"><input id="ctrl-autoorbit" type="checkbox" checked="checked" /><span>Auto-orbit</span></label>
+        </div>
+        <div class="scene-actions">
+          <button id="ctrl-pulse" class="cta-primary" type="button">Pulse shockwave</button>
+          <div class="scene-action-row">
+            <button id="ctrl-reset" class="scene-btn" type="button">Reset camera</button>
+            <button id="ctrl-pause" class="scene-btn" type="button">Pause</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+}
+
+@stream component NotFoundBody() {
+  <section class="band not-found-band">
+    <div class="band-head">
+      <h1>Page not found</h1>
+      <p>The path you requested does not exist on this server.</p>
+      <a class="cta-primary" href="/">Return home</a>
+    </div>
+  </section>
+}
+
+component PlaygroundHead() {
+  <div class="play-head">
+    <h1>Kuda playground</h1>
+    <p>Runs the real compiler inside a bounded, zero-shell sandbox.</p>
+  </div>
+}
