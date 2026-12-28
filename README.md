@@ -1,5 +1,7 @@
 # kuda-site
 
+> **Moved:** The canonical source for [kuda.m31labs.dev](https://kuda.m31labs.dev) now lives in [`odvcencio/kuda/site/`](https://github.com/odvcencio/kuda/tree/main/site) alongside the language and compiler.
+
 Official **Kuda v0.14.0** landing page, documentation, Scene3D WebGPU demo, and live compiler playground at [kuda.m31labs.dev](https://kuda.m31labs.dev).
 Built in pure Kuda on top of `"std/http"` and **Shimu v0.4.0** (`github.com/odvcencio/shimu@v0.4.0`, [shimu.m31labs.dev](https://shimu.m31labs.dev)).
 
