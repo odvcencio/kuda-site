@@ -42,6 +42,11 @@ var g_geom_preset: i32 = -1
 var g_last_preset: i32 = -1
 var g_last_finish: i32 = -1
 var g_last_inst: u32 = 0
+var g_last_wire: i32 = -1
+var g_surf_w: u32 = 960u32
+var g_surf_h: u32 = 600u32
+var g_last_w: u32 = 0u32
+var g_last_h: u32 = 0u32
 var g_inst_count: u32 = 96u32
 var g_pulse: f32 = 0.0f32
 var g_wireframe: i32 = 0
@@ -689,10 +694,11 @@ func fillCoreAndRing(time: f32, speed: f32, scale: f32, finish: i32, preset: i32
 
 func encodeFrame(time: f32, yaw: f32, pitch: f32, zoom: f32, speed: f32, scale: f32, finish: i32, preset: i32, forceSetup: bool) -> u32 {
     buildGeometry(preset)
-    let setup = forceSetup || g_epoch == 0 || preset != g_last_preset || finish != g_last_finish || g_inst_count != g_last_inst
+    let setup = forceSetup || g_epoch == 0 || preset != g_last_preset || finish != g_last_finish || g_inst_count != g_last_inst || g_surf_w != g_last_w || g_surf_h != g_last_h || g_wireframe != g_last_wire
     g_seq = g_seq + 1u64
+    let aspect = (g_surf_w as f32) / (g_surf_h as f32)
     matTransform(g_view[..], 1.0f32, 1.0f32, 1.0f32, pitch, yaw, 0.0f32, 0.0f32, -zoom)
-    matPerspective(g_proj[..], 0.78f32, 1.6f32, 0.1f32, 40.0f32)
+    matPerspective(g_proj[..], 0.78f32, aspect, 0.1f32, 40.0f32)
     matIdentity(g_mat[..])
     fillCoreAndRing(time, speed, scale, finish, preset)
     fillShards(time, speed, scale, finish, preset)
@@ -717,14 +723,17 @@ func encodeFrame(time: f32, yaw: f32, pitch: f32, zoom: f32, speed: f32, scale: 
         g_last_preset = preset
         g_last_finish = finish
         g_last_inst = g_inst_count
+        g_last_w = g_surf_w
+        g_last_h = g_surf_h
+        g_last_wire = g_wireframe
         p = scene3d.SceneBeginMeshWire(g_packet[..], g_seq, g_epoch, 3, 1, 3, 3, 3)
         p = scene3d.ScenePutCamera(g_packet[..], p, g_view.as_bytes(), g_proj.as_bytes(), 0)
         p = scene3d.ScenePutTransform(g_packet[..], p, 1, g_mat.as_bytes())
         p = scene3d.ScenePutTransform(g_packet[..], p, 2, g_mat.as_bytes())
         p = scene3d.ScenePutTransform(g_packet[..], p, 3, g_mat.as_bytes())
-        p = scene3d.ScenePutMaterial(g_packet[..], p, 1, 0.97f32, 0.64f32, 0.06f32, 1.0f32, rough, metal, 0)
-        p = scene3d.ScenePutMaterial(g_packet[..], p, 2, 0.62f32, 0.72f32, 0.86f32, 1.0f32, rough, metal, 0)
-        p = scene3d.ScenePutMaterial(g_packet[..], p, 3, 1.0f32, 1.0f32, 1.0f32, 1.0f32, rough, metal, 0)
+        p = scene3d.ScenePutMaterial(g_packet[..], p, 1, 0.97f32, 0.64f32, 0.06f32, 1.0f32, rough, metal, g_wireframe)
+        p = scene3d.ScenePutMaterial(g_packet[..], p, 2, 0.62f32, 0.72f32, 0.86f32, 1.0f32, rough, metal, g_wireframe)
+        p = scene3d.ScenePutMaterial(g_packet[..], p, 3, 1.0f32, 1.0f32, 1.0f32, 1.0f32, rough, metal, g_wireframe)
         p = scene3d.ScenePutInstances(g_packet[..], p, 1, 0, 1, 1, g_core_row.as_bytes())
         p = scene3d.ScenePutInstances(g_packet[..], p, 2, 0, 1, 1, g_ring_row.as_bytes())
         p = scene3d.ScenePutInstances(g_packet[..], p, 3, 0, g_inst_count, 1, g_rows[0..instBytes])
@@ -732,7 +741,7 @@ func encodeFrame(time: f32, yaw: f32, pitch: f32, zoom: f32, speed: f32, scale: 
         p = scene3d.ScenePutMeshDrawCount(g_packet[..], p, 2, 1)
         p = scene3d.ScenePutMeshDrawCount(g_packet[..], p, 3, g_inst_count)
         let rgba: [4]u8 = [255u8, 255u8, 255u8, 255u8]
-        p = scene3d.ScenePutMeshSurface(g_packet[..], p, 960, 600, 1, 1, rgba.as_bytes())
+        p = scene3d.ScenePutMeshSurface(g_packet[..], p, g_surf_w, g_surf_h, 1, 1, rgba.as_bytes())
         p = scene3d.ScenePutMesh(g_packet[..], p, 1, g_core_verts[0..(g_core_vlen as usize)], 0, g_core_idx[0..(g_core_ilen as usize)])
         p = scene3d.ScenePutMesh(g_packet[..], p, 2, g_ring_verts[0..(g_ring_vlen as usize)], 0, g_ring_idx[0..(g_ring_ilen as usize)])
         p = scene3d.ScenePutMesh(g_packet[..], p, 3, g_shard_verts[0..(g_shard_vlen as usize)], 0, g_shard_idx[0..(g_shard_ilen as usize)])
@@ -746,6 +755,18 @@ func encodeFrame(time: f32, yaw: f32, pitch: f32, zoom: f32, speed: f32, scale: 
     let sealed = scene3d.SceneSealWire(g_packet[..], p)
     g_frame_len = scene3d.SceneEncodeMeshFrameV2(g_state[..], g_packet[0..sealed], g_frame[..])
     return g_frame_len
+}
+
+@export("scene_set_surface")
+func SceneSetSurface(w: i32, h: i32) {
+    var sw = w
+    var sh = h
+    if sw < 320 { sw = 320 }
+    if sw > 1920 { sw = 1920 }
+    if sh < 240 { sh = 240 }
+    if sh > 1200 { sh = 1200 }
+    g_surf_w = sw as u32
+    g_surf_h = sh as u32
 }
 
 @export("scene_set_params")

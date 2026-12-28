@@ -2,9 +2,9 @@
 // Fixes createGPUPlayer({ canvas, onGPUError }) options contract and awaits
 // replay cleanly. Falls back smoothly to a lit 3-point Canvas2D 3D renderer over
 // the exact same WASM geometry and instance buffers when WebGPU is unavailable.
-import { createGPUPlayer, decodeKGPU } from "/gpu.js?v=4";
+import { createGPUPlayer, decodeKGPU } from "/gpu.js?v=5";
 
-const canvas = document.getElementById("scene-canvas");
+let canvas = document.getElementById("scene-canvas");
 const hudRenderer = document.getElementById("hud-renderer");
 const hudFps = document.getElementById("hud-fps");
 const hudBytes = document.getElementById("hud-bytes");
@@ -272,14 +272,14 @@ function drawCanvas2D(ctx, w, h, ex, finish, wire) {
   }
 }
 
-function attachEvents() {
-  canvas.addEventListener("pointerdown", (e) => {
+function attachCanvasListeners(target) {
+  target.addEventListener("pointerdown", (e) => {
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
+    target.setPointerCapture(e.pointerId);
   });
-  canvas.addEventListener("pointermove", (e) => {
+  target.addEventListener("pointermove", (e) => {
     if (!dragging) return;
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
@@ -288,12 +288,16 @@ function attachEvents() {
     yaw += dx * 0.008;
     pitch = Math.max(-1.25, Math.min(1.25, pitch + dy * 0.008));
   });
-  canvas.addEventListener("pointerup", () => { dragging = false; });
-  canvas.addEventListener("pointercancel", () => { dragging = false; });
-  canvas.addEventListener("wheel", (e) => {
+  target.addEventListener("pointerup", () => { dragging = false; });
+  target.addEventListener("pointercancel", () => { dragging = false; });
+  target.addEventListener("wheel", (e) => {
     e.preventDefault();
     zoom = Math.max(2.6, Math.min(10.5, zoom + e.deltaY * 0.003));
   }, { passive: false });
+}
+
+function attachEvents() {
+  attachCanvasListeners(canvas);
 
   for (const btn of presetPills) {
     btn.addEventListener("click", () => {
@@ -334,11 +338,180 @@ function attachEvents() {
   syncPresetPills();
 }
 
+const LIT_WGSL = `
+struct U {
+  view: mat4x4f,
+  proj: mat4x4f,
+  flags: u32,
+  model: mat4x4f,
+  color: vec4f,
+  rough: f32,
+  metal: f32,
+  mode: u32,
+};
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+
+struct V {
+  @builtin(position) p: vec4f,
+  @location(0) c: vec4f,
+  @location(1) uv: vec2f,
+  @location(2) nrm: vec3f,
+  @location(3) roughMetalMode: vec3f,
+};
+struct P {
+  @location(0) p: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) uv: vec2f,
+};
+struct M {
+  @location(3) a: vec4f,
+  @location(4) b: vec4f,
+  @location(5) c: vec4f,
+  @location(6) d: vec4f,
+};
+
+fn buildVert(v: P, m: M, tint: vec4f) -> V {
+  let instMat = mat4x4f(m.a, m.b, m.c, m.d);
+  let mv = u.view * u.model * instMat;
+  var q = u.proj * mv * vec4f(v.p, 1.0);
+  if (u.flags == 1u) { q.y = -q.y; }
+  let nMat = mat3x3f(mv[0].xyz, mv[1].xyz, mv[2].xyz);
+  let vn = normalize(nMat * v.normal);
+  let col = select(tint * u.color, tint, tint.r + tint.g + tint.b > 0.01 && u.color.r == 1.0 && u.color.g == 1.0 && u.color.b == 1.0);
+  return V(q, col, v.uv, vn, vec3f(u.rough, u.metal, f32(u.mode)));
+}
+
+@vertex fn vs64(v: P, m: M) -> V { return buildVert(v, m, vec4f(1.0)); }
+@vertex fn vs80(v: P, m: M, @location(7) color: vec4f) -> V { return buildVert(v, m, color); }
+
+@fragment fn fs(v: V, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
+  let sample = textureSample(tex, samp, v.uv);
+  let base = v.c.rgb * sample.rgb;
+  let n = normalize(select(-v.nrm, v.nrm, ff));
+  let rough = clamp(v.roughMetalMode.x, 0.08, 0.95);
+  let metal = clamp(v.roughMetalMode.y, 0.0, 1.0);
+  let wire = v.roughMetalMode.z > 0.5;
+
+  // 3-point cinematic lighting: warm amber key + cool Andromeda cyan fill + Fresnel rim.
+  let kDir = normalize(vec3f(0.56, 0.64, 0.52));
+  let kDiff = max(dot(n, kDir), 0.0);
+  let fDir = normalize(vec3f(-0.68, -0.22, 0.70));
+  let fDiff = max(dot(n, fDir), 0.0) * 0.48;
+  let hDir = normalize(kDir + vec3f(0.0, 0.0, 1.0));
+  let ndh = max(dot(n, hDir), 0.0);
+  let shininess = mix(64.0, 14.0, rough);
+  let spec = pow(ndh, shininess) * mix(0.35, 1.15, metal);
+  let fresnel = pow(1.0 - abs(n.z), 2.3);
+  let rimCol = mix(vec3f(0.96, 0.66, 0.22), vec3f(0.22, 0.92, 1.0), smoothstep(0.18, 0.14, rough));
+  let ambient = 0.22;
+
+  var rgb = base * (ambient + kDiff * vec3f(1.02, 0.95, 0.84) + fDiff * vec3f(0.46, 0.78, 1.08))
+    + spec * mix(vec3f(1.0), base + vec3f(0.35), metal * 0.6)
+    + fresnel * rimCol * mix(0.30, 0.68, metal);
+
+  if (wire) {
+    let edge = max(step(v.uv.x, 0.06), max(step(0.94, v.uv.x), max(step(v.uv.y, 0.06), step(0.94, v.uv.y))));
+    rgb = mix(rgb * 0.18, rimCol * 1.15, edge);
+  }
+  return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), v.c.a * sample.a);
+}
+`;
+
+function makeGpuPipelines(device) {
+  let cachedModule = null;
+  const make = (id) => (_dev, _shader, format) => {
+    if (!cachedModule) {
+      cachedModule = device.createShaderModule({ code: LIT_WGSL });
+    }
+    const stride = id & 255;
+    const profile = id >>> 8;
+    const layout = device.createPipelineLayout({
+      bindGroupLayouts: [
+        device.createBindGroupLayout({
+          entries: [
+            { binding: 0, visibility: 3, buffer: { type: "uniform", hasDynamicOffset: true, minBindingSize: 240 } },
+            { binding: 1, visibility: 2, texture: {} },
+            { binding: 2, visibility: 2, sampler: {} },
+          ],
+        }),
+      ],
+    });
+    const buffers = [
+      {
+        arrayStride: 32,
+        stepMode: "vertex",
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: "float32x3" },
+          { shaderLocation: 1, offset: 12, format: "float32x3" },
+          { shaderLocation: 2, offset: 24, format: "float32x2" },
+        ],
+      },
+      {
+        arrayStride: stride,
+        stepMode: "instance",
+        attributes: Array.from({ length: stride / 16 }, (_, i) => ({
+          shaderLocation: i + 3,
+          offset: i * 16,
+          format: "float32x4",
+        })),
+      },
+    ];
+    const target = { format };
+    if (profile === 2) {
+      target.blend = {
+        color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+        alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+      };
+    }
+    return {
+      layout,
+      vertex: { module: cachedModule, entryPoint: "vs" + stride, buffers },
+      fragment: { module: cachedModule, entryPoint: "fs", targets: [target] },
+      depthStencil: { format: "depth24plus", depthCompare: "less", depthWriteEnabled: profile === 1 },
+    };
+  };
+  return {
+    320: make(320),
+    336: make(336),
+    576: make(576),
+    592: make(592),
+  };
+}
+
+function withTimeout(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("WebGPU init timeout")), ms)),
+  ]);
+}
+
+function replaceCanvasFor2D() {
+  const fresh = canvas.cloneNode(false);
+  canvas.replaceWith(fresh);
+  canvas = fresh;
+  attachCanvasListeners(canvas);
+  return canvas.getContext("2d");
+}
+
+function resizeCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.min(1920, Math.max(320, Math.round(rect.width * dpr)));
+  const h = Math.min(1200, Math.max(240, Math.round(rect.height * dpr)));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  return [w, h];
+}
+
 async function boot() {
   if (!canvas) return;
   attachEvents();
 
-  const resp = await fetch("/client.wasm?v=4");
+  const resp = await fetch("/client.wasm?v=5");
   if (!resp.ok) throw new Error(`client.wasm fetch failed: ${resp.status}`);
   const bytes = await resp.arrayBuffer();
   const mod = await WebAssembly.compile(bytes);
@@ -351,6 +524,10 @@ async function boot() {
 
   if (hudImports) hudImports.textContent = String(imports.length);
 
+  // Measure & sync surface BEFORE scene_init so depth24plus matches canvas exactly.
+  const [initW, initH] = resizeCanvas();
+  if (ex.scene_set_surface) ex.scene_set_surface(initW, initH);
+
   const initSt = readState();
   if (ex.scene_set_params) {
     ex.scene_set_params(initSt.instances, pulse, initSt.wireframe ? 1 : 0);
@@ -362,50 +539,63 @@ async function boot() {
 
   let gpuPlayer = null;
   let useGPU = false;
+  let c2d = null;
+  let gpuLost = false;
+
+  function fallbackToCanvas2D(err) {
+    if (gpuLost) return;
+    gpuLost = true;
+    useGPU = false;
+    try { gpuPlayer?.close?.(); } catch (_) {}
+    gpuPlayer = null;
+    if (err) console.warn("Scene3D falling back to Canvas2D:", err);
+    c2d = replaceCanvasFor2D();
+    resizeCanvas();
+    if (hudRenderer) hudRenderer.textContent = "Canvas2D fallback";
+  }
+
   if (navigator.gpu) {
+    let attemptedWebGPU = false;
     try {
-      const adapter = await navigator.gpu.requestAdapter();
+      const adapter = await withTimeout(navigator.gpu.requestAdapter(), 3000);
       if (adapter) {
-        const device = await adapter.requestDevice();
+        const device = await withTimeout(adapter.requestDevice(), 3000);
+        attemptedWebGPU = true;
         const gpuCtx = canvas.getContext("webgpu");
         if (gpuCtx) {
           const fmt = navigator.gpu.getPreferredCanvasFormat();
           gpuCtx.configure({ device, format: fmt, alphaMode: "opaque" });
-          let gpuFailed = false;
           gpuPlayer = createGPUPlayer({
             gpuDevice: device,
             gpuContext: gpuCtx,
             gpuFormat: fmt,
-            onGPUError: () => { gpuFailed = true; },
+            gpuPipelines: makeGpuPipelines(device),
+            onGPUError: (err) => fallbackToCanvas2D(err),
           });
           const initFrame = copyFrame(ex, frameBytes);
           const decoded = decodeKGPU(initFrame);
-          if (decoded && gpuPlayer) {
+          if (decoded && gpuPlayer && !gpuLost) {
             const res = await gpuPlayer.replay(initFrame);
-            if (!gpuFailed && res >= 0) {
+            if (!gpuLost && res >= 0) {
               useGPU = true;
             }
           }
         }
       }
-    } catch (_) {
-      useGPU = false;
+    } catch (err) {
+      if (attemptedWebGPU) {
+        fallbackToCanvas2D(err);
+      } else {
+        useGPU = false;
+      }
     }
   }
 
-  const c2d = useGPU ? null : canvas.getContext("2d");
+  if (!useGPU && !c2d) {
+    c2d = gpuLost ? replaceCanvasFor2D() : canvas.getContext("2d");
+    if (!c2d) c2d = replaceCanvasFor2D();
+  }
   if (hudRenderer) hudRenderer.textContent = useGPU ? "WebGPU (KGPU v2)" : "Canvas2D fallback";
-
-  function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = canvas.getBoundingClientRect();
-    const w = Math.max(320, Math.round(rect.width * dpr));
-    const h = Math.max(240, Math.round(rect.height * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-  }
 
   function tick(ts) {
     const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
@@ -420,7 +610,8 @@ async function boot() {
       pulse = Math.max(0, pulse - dt * 1.15);
     }
 
-    resize();
+    const [cw, ch] = resizeCanvas();
+    if (ex.scene_set_surface) ex.scene_set_surface(cw, ch);
     const st = readState();
     if (ex.scene_set_params) {
       ex.scene_set_params(st.instances, pulse, st.wireframe ? 1 : 0);
@@ -433,7 +624,12 @@ async function boot() {
       const raw = copyFrame(ex, frameBytes);
       replaying = true;
       Promise.resolve(gpuPlayer.replay(raw))
-        .catch(() => { useGPU = false; })
+        .then((res) => {
+          if (typeof res === "number" && res < 0) {
+            fallbackToCanvas2D(new Error(`KGPU replay returned ${res}`));
+          }
+        })
+        .catch((err) => fallbackToCanvas2D(err))
         .finally(() => { replaying = false; });
     } else if (c2d) {
       drawCanvas2D(c2d, canvas.width, canvas.height, ex, st.finish, st.wireframe);
