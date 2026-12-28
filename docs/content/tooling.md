@@ -124,7 +124,7 @@ kuda api capabilities
 kuda api std.math.SinF64
 kuda api --compact std.collections
 kuda api --json std.wire
-kuda api search split_at_mut
+kuda api search split_at_mut_left
 kuda doc std.math.SinF64
 kuda doc --short . MyStruct
 ```

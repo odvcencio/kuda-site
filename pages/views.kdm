@@ -16,7 +16,7 @@ package kuda_site.pages
     <ul class="quiet-list">
       <li><strong>hello_cell.kd</strong><span>1,280 B static ELF, zero alloc</span></li>
       <li><strong>Default fiber stack</strong><span>4 KiB pure, 32 KiB with I/O</span></li>
-      <li><strong>Disjoint borrows</strong><span>split_at_mut and restrict</span></li>
+      <li><strong>Disjoint borrows</strong><span>split_at_mut_left/right and restrict</span></li>
     </ul>
     <a class="text-link" href="/docs/memory-and-borrows">Read the memory model</a>
   </div>
@@ -25,10 +25,10 @@ package kuda_site.pages
 @stream component LandingExpressiveCopy() {
   <div class="split-copy">
     <h2>Expressive types that lower to tight loops</h2>
-    <p>Kuda v0.11.0 pairs native 128-bit integers, const generics, portable SIMD vectors, and rich error unions with zero-allocation closures fused before code generation.</p>
+    <p>Kuda v0.13.0 pairs native 128-bit integers, const generics, portable SIMD vectors, and rich error unions with zero-allocation closures fused before code generation.</p>
     <ul class="quiet-list">
       <li><strong>Wide integers</strong><span>Native i128, u128, mul_hi, mul_wide</span></li>
-      <li><strong>Portable SIMD</strong><span>Vec&lt;T, N&gt;, Mask&lt;N&gt;, scalar fallback</span></li>
+      <li><strong>Portable SIMD</strong><span>{"Vec<T, N>, Mask<N>, scalar fallback"}</span></li>
       <li><strong>Error handling</strong><span>guard, errdefer, caller-buffered .context()</span></li>
     </ul>
     <a class="text-link" href="/docs/types-and-wire">Explore the type system</a>
@@ -76,7 +76,7 @@ package kuda_site.pages
   <section class="closing-band">
     <div>
       <h2>Test the real compiler in your browser</h2>
-      <p>Run kuda check, verify, fmt, run, native binary builds, or WebAssembly builds directly against Kuda v0.11.0 with zero local setup.</p>
+      <p>Run kuda check, verify, fmt, run, native binary builds, or WebAssembly builds directly against Kuda v0.13.0 with zero local setup.</p>
     </div>
     <a class="cta-primary" href="/playground">Open the playground</a>
   </section>

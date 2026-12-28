@@ -47,7 +47,7 @@ Kuda uses **stratified ownership** instead of general lifetime parameters:
 
 1. **Stack and value types by default**: Scalars, structs, enums, and fixed arrays live on the stack and pass/return by value with zero implicit heap allocation.
 2. **Lexical `arena` blocks**: Bulk dynamic work allocates from explicit bump-pointer arenas (`arena scratch(4KiB) { ... }`). Escape analysis (`ArenaDepth`) guarantees no reference or slice escapes a shorter-lived arena (`KD3002`).
-3. **Disjoint mutable slice borrows**: `split_at_mut` and range checks (`[0..mid]` alongside `[mid..buf.len]`) prove non-overlapping mutation statically without runtime locks.
+3. **Disjoint mutable slice borrows**: `split_at_mut_left` / `split_at_mut_right` and range checks (`[0..mid]` alongside `[mid..buf.len]`) prove non-overlapping mutation statically without runtime locks.
 4. **Borrowed `view` structs**: Temporary projections carry explicit ownership discipline so parsers and serializers stay zero-copy.
 5. **`linear` move-only handles**: File descriptors, Plan 9 `Fid`s, and typed `Grant` handles must be consumed or closed exactly once (`KD3010`, `KD3011`).
 

@@ -1,10 +1,10 @@
 [package]
 name = "kuda_site"
-version = "0.11.0"
+version = "0.13.0"
 edition = "2026"
 
 [dependencies]
-shimu = { path = "../shimu" }
+shimu = "github.com/odvcencio/shimu@v0.1.0"
 
 [targets]
 enabled = ["bin", "wasm32"]
