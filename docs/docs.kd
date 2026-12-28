@@ -1,151 +1,176 @@
-pkg kuda_site.docs
+pkg docs
 
-import std.text
-import shimu.net.http
+import (
+    "std/http"
+    "std/text"
+)
 
-// All 22 Kuda v0.11.0 chapters compiled to static .rodata HTML at build time
+// All 22 Kuda v0.14.0 chapters compiled to static .rodata HTML at build time
 // via @mdpp_file(...) using gotreesitter + kuda.bin (0 B runtime parsing, 0 B JS).
+func Count() -> usize {
+    return 22
+}
 
-func Count() -> usize { return 22 }
-
-func GroupCount() -> usize { return 5 }
+func GroupCount() -> usize {
+    return 5
+}
 
 func GroupName(g: usize) -> []u8 {
-    if g == 0 { return b"Getting started" }
-    if g == 1 { return b"Language reference" }
-    if g == 2 { return b"Capabilities & proofs" }
-    if g == 3 { return b"Web, 3D & toolchain" }
-    return b"Library & spec"
+    return match g {
+    0 => b"Getting started",
+    1 => b"Language reference",
+    2 => b"Capabilities & proofs",
+    3 => b"Web, 3D & toolchain",
+    _ => b"Library & spec",
+}
 }
 
 func Group(i: usize) -> usize {
-    if i <= 2 { return 0 }
-    if i <= 9 { return 1 }
-    if i <= 12 { return 2 }
-    if i <= 17 { return 3 }
+    if i <= 2 {
+        return 0
+    }
+    if i <= 9 {
+        return 1
+    }
+    if i <= 12 {
+        return 2
+    }
+    if i <= 17 {
+        return 3
+    }
     return 4
 }
 
 func Slug(i: usize) -> []u8 {
-    if i == 0 { return b"getting-started" }
-    if i == 1 { return b"tour" }
-    if i == 2 { return b"why-kuda" }
-    if i == 3 { return b"types-and-wire" }
-    if i == 4 { return b"generics-and-traits" }
-    if i == 5 { return b"closures-and-iterators" }
-    if i == 6 { return b"memory-and-borrows" }
-    if i == 7 { return b"errors-and-recovery" }
-    if i == 8 { return b"concurrency" }
-    if i == 9 { return b"simd-and-math" }
-    if i == 10 { return b"capabilities" }
-    if i == 11 { return b"verification" }
-    if i == 12 { return b"testing" }
-    if i == 13 { return b"markdown-and-docs" }
-    if i == 14 { return b"web-and-kdm" }
-    if i == 15 { return b"scene3d" }
-    if i == 16 { return b"targets" }
-    if i == 17 { return b"tooling" }
-    if i == 18 { return b"stdlib" }
-    if i == 19 { return b"x-modules" }
-    if i == 20 { return b"diagnostics" }
-    return b"spec"
+    return match i {
+    0 => b"getting-started",
+    1 => b"tour",
+    2 => b"why-kuda",
+    3 => b"types-and-wire",
+    4 => b"generics-and-traits",
+    5 => b"closures-and-iterators",
+    6 => b"memory-and-borrows",
+    7 => b"errors-and-recovery",
+    8 => b"concurrency",
+    9 => b"simd-and-math",
+    10 => b"capabilities",
+    11 => b"verification",
+    12 => b"testing",
+    13 => b"markdown-and-docs",
+    14 => b"web-and-kdm",
+    15 => b"scene3d",
+    16 => b"targets",
+    17 => b"tooling",
+    18 => b"stdlib",
+    19 => b"x-modules",
+    20 => b"diagnostics",
+    _ => b"spec",
+}
 }
 
 func Title(i: usize) -> []u8 {
-    if i == 0 { return b"Getting started" }
-    if i == 1 { return b"Language tour" }
-    if i == 2 { return b"Why Kuda" }
-    if i == 3 { return b"Types and wire layout" }
-    if i == 4 { return b"Generics and traits" }
-    if i == 5 { return b"Closures and iterators" }
-    if i == 6 { return b"Memory and borrows" }
-    if i == 7 { return b"Errors and recovery" }
-    if i == 8 { return b"Concurrency" }
-    if i == 9 { return b"SIMD and math" }
-    if i == 10 { return b"Plan 9 capabilities" }
-    if i == 11 { return b"Verification and proofs" }
-    if i == 12 { return b"Testing and profiling" }
-    if i == 13 { return b"Markdown++ and docs" }
-    if i == 14 { return b"Web and KDM" }
-    if i == 15 { return b"Scene3D and WebGPU" }
-    if i == 16 { return b"Compilation targets" }
-    if i == 17 { return b"Tooling and CLI" }
-    if i == 18 { return b"Standard library" }
-    if i == 19 { return b"Extended modules" }
-    if i == 20 { return b"Diagnostics" }
-    return b"Specification"
+    return match i {
+    0 => b"Getting started",
+    1 => b"Language tour",
+    2 => b"Why Kuda",
+    3 => b"Types and wire layout",
+    4 => b"Generics and traits",
+    5 => b"Closures and iterators",
+    6 => b"Memory and borrows",
+    7 => b"Errors and recovery",
+    8 => b"Concurrency",
+    9 => b"SIMD and math",
+    10 => b"Plan 9 capabilities",
+    11 => b"Verification and proofs",
+    12 => b"Testing and profiling",
+    13 => b"Markdown++ and docs",
+    14 => b"Web and KDM",
+    15 => b"Scene3D and WebGPU",
+    16 => b"Compilation targets",
+    17 => b"Tooling and CLI",
+    18 => b"Standard library",
+    19 => b"Extended modules",
+    20 => b"Diagnostics",
+    _ => b"Specification",
+}
 }
 
 func Summary(i: usize) -> []u8 {
-    if i == 0 { return b"Install Kuda v0.11.0, configure kuda.toml, run KudaScript, and build hello_cell." }
-    if i == 1 { return b"Complete end-to-end tour of Kuda syntax, types, traits, closures, and capabilities." }
-    if i == 2 { return b"Plan 9 capability roots, zero-GC memory without lifetimes, and single Typed MIR." }
-    if i == 3 { return b"Scalars, i128/u128, wire endian integers, unit literals, and @wire/@repr layouts." }
-    if i == 4 { return b"Generics, const generics, traits, @derive, and fixed zero-alloc collections." }
-    if i == 5 { return b"Zero-allocation closures, fused iterator loops, and tuple destructuring." }
-    if i == 6 { return b"Linear handles, lexical arenas, disjoint borrows, view structs, and stack budgets." }
-    if i == 7 { return b"Typed error sets, guard, errdefer, and caller-buffered .context() traces." }
-    if i == 8 { return b"M:N fibers, Linux epoll netpoll, par, chan, alt timeout, and rfork." }
-    if i == 9 { return b"Portable Vec<T, N>, Mask<N>, ordered reductions, and 93 libm-free math functions." }
-    if i == 10 { return b"Plan 9 uses lattice, Grant handles, delegation, proc.run, and logging layers." }
-    if i == 11 { return b"Pure contracts, @realtime proofs, @fsm, v2 receipts, TLA+, and Lean 4." }
-    if i == 12 { return b"Built-in test/BDD DSL, benchmarks, simulation testing, and pprof profiling." }
-    if i == 13 { return b"Compile-time @mdpp and @mdpp_file, kuda md CLI, admonitions, and TOCs." }
-    if i == 14 { return b".kdm components, 3-tier JS budgets, GSXM patches, HTTP/SSE/WS, and x.web." }
-    if i == 15 { return b"x.scene3d, KSCN v2, KGPU v2, zero-import client.wasm, and WebGPU replay." }
-    if i == 16 { return b"All six backends (bin, wasm32, gopkg, portable, js, ptx), cells, and kudac." }
-    if i == 17 { return b"Full kuda CLI, KudaScript, kuda highlight, LSP 3.17, MCP, and supply chain." }
-    if i == 18 { return b"Complete reference of all 16 embedded std.* modules." }
-    if i == 19 { return b"Complete reference of all 7 embedded x.* modules." }
-    if i == 20 { return b"All 155 cataloged KDxxxx diagnostic codes grouped by domain." }
-    return b"Authoritative Kuda v0.11.0 lexical, precedence, type, and invariant specification."
+    return match i {
+    0 => b"Install Kuda v0.14.0, configure kuda.toml, run KudaScript, and build hello_cell.",
+    1 => b"Complete end-to-end tour of Kuda syntax, types, traits, closures, and capabilities.",
+    2 => b"Plan 9 capability roots, zero-GC memory without lifetimes, and single Typed MIR.",
+    3 => b"Scalars, i128/u128, wire endian integers, unit literals, and @wire/@repr layouts.",
+    4 => b"Generics, const generics, traits, @derive, and fixed zero-alloc collections.",
+    5 => b"Zero-allocation closures, fused iterator loops, and tuple destructuring.",
+    6 => b"Linear handles, lexical arenas, disjoint borrows, view structs, and stack budgets.",
+    7 => b"Typed error sets, guard, errdefer, and caller-buffered .context() traces.",
+    8 => b"M:N fibers, Linux epoll netpoll, par, chan, alt timeout, and rfork.",
+    9 => b"Portable Vec<T, N>, Mask<N>, ordered reductions, and 93 libm-free math functions.",
+    10 => b"Plan 9 uses lattice, Grant handles, delegation, proc.run, and logging layers.",
+    11 => b"Pure contracts, @realtime proofs, @fsm, v2 receipts, TLA+, and Lean 4.",
+    12 => b"Built-in test/BDD DSL, benchmarks, simulation testing, and pprof profiling.",
+    13 => b"Compile-time @mdpp and @mdpp_file, kuda md CLI, admonitions, and TOCs.",
+    14 => b".kdm components, 3-tier JS budgets, GSXM patches, std/http, and Shimu v0.4.0.",
+    15 => b"x.scene3d, KSCN v2, KGPU v2, zero-import client.wasm, and WebGPU replay.",
+    16 => b"All six backends (bin, wasm32, gopkg, portable, js, ptx), cells, and kudac.",
+    17 => b"Full kuda CLI, KudaScript, kuda highlight, LSP 3.17, MCP, and supply chain.",
+    18 => b"Complete reference of all 17 embedded std.* modules including std/http.",
+    19 => b"Complete reference of all 7 embedded x.* modules.",
+    20 => b"All 155 cataloged KDxxxx diagnostic codes grouped by domain.",
+    _ => b"Authoritative Kuda v0.14.0 lexical, precedence, type, and invariant specification.",
+}
 }
 
 func Find(slug: []u8) -> usize {
-    if slug.len == 0 { return 0 }
+    if slug.len == 0 {
+        return 0
+    }
     // Keep v1 slug aliases working without 404s.
-    if text.Equal(slug, b"language") { return 3 }
-    if text.Equal(slug, b"memory") { return 6 }
-    if text.Equal(slug, b"errors") { return 7 }
+    if text.Equal(slug, b"language") {
+        return 3
+    }
+    if text.Equal(slug, b"memory") {
+        return 6
+    }
+    if text.Equal(slug, b"errors") {
+        return 7
+    }
     for i in 0..22 {
-        if text.Equal(Slug(i), slug) { return i }
+        if text.Equal(Slug(i), slug) {
+            return i
+        }
     }
     return 0
 }
 
 func htmlFor(idx: usize) -> []u8 {
-    if idx == 0 { return @mdpp_file("content/getting-started.md") }
-    if idx == 1 { return @mdpp_file("content/tour.md") }
-    if idx == 2 { return @mdpp_file("content/why-kuda.md") }
-    if idx == 3 { return @mdpp_file("content/types-and-wire.md") }
-    if idx == 4 { return @mdpp_file("content/generics-and-traits.md") }
-    if idx == 5 { return @mdpp_file("content/closures-and-iterators.md") }
-    if idx == 6 { return @mdpp_file("content/memory-and-borrows.md") }
-    if idx == 7 { return @mdpp_file("content/errors-and-recovery.md") }
-    if idx == 8 { return @mdpp_file("content/concurrency.md") }
-    if idx == 9 { return @mdpp_file("content/simd-and-math.md") }
-    if idx == 10 { return @mdpp_file("content/capabilities.md") }
-    if idx == 11 { return @mdpp_file("content/verification.md") }
-    if idx == 12 { return @mdpp_file("content/testing.md") }
-    if idx == 13 { return @mdpp_file("content/markdown-and-docs.md") }
-    if idx == 14 { return @mdpp_file("content/web-and-kdm.md") }
-    if idx == 15 { return @mdpp_file("content/scene3d.md") }
-    if idx == 16 { return @mdpp_file("content/targets.md") }
-    if idx == 17 { return @mdpp_file("content/tooling.md") }
-    if idx == 18 { return @mdpp_file("content/stdlib.md") }
-    if idx == 19 { return @mdpp_file("content/x-modules.md") }
-    if idx == 20 { return @mdpp_file("content/diagnostics.md") }
-    return @mdpp_file("content/spec.md")
+    return match idx {
+    0 => @mdpp_file("content/getting-started.md"),
+    1 => @mdpp_file("content/tour.md"),
+    2 => @mdpp_file("content/why-kuda.md"),
+    3 => @mdpp_file("content/types-and-wire.md"),
+    4 => @mdpp_file("content/generics-and-traits.md"),
+    5 => @mdpp_file("content/closures-and-iterators.md"),
+    6 => @mdpp_file("content/memory-and-borrows.md"),
+    7 => @mdpp_file("content/errors-and-recovery.md"),
+    8 => @mdpp_file("content/concurrency.md"),
+    9 => @mdpp_file("content/simd-and-math.md"),
+    10 => @mdpp_file("content/capabilities.md"),
+    11 => @mdpp_file("content/verification.md"),
+    12 => @mdpp_file("content/testing.md"),
+    13 => @mdpp_file("content/markdown-and-docs.md"),
+    14 => @mdpp_file("content/web-and-kdm.md"),
+    15 => @mdpp_file("content/scene3d.md"),
+    16 => @mdpp_file("content/targets.md"),
+    17 => @mdpp_file("content/tooling.md"),
+    18 => @mdpp_file("content/stdlib.md"),
+    19 => @mdpp_file("content/x-modules.md"),
+    20 => @mdpp_file("content/diagnostics.md"),
+    _ => @mdpp_file("content/spec.md"),
+}
 }
 
-func StreamBody(fd: i32, idx: usize) -> bool uses /net:rw {
-    let html = htmlFor(idx)
-    var pos: usize = 0
-    while pos < html.len {
-        var end = pos + 4096
-        if end > html.len { end = html.len }
-        if !http.SendChunk(fd, html[pos..end]) { return false }
-        pos = end
-    }
-    return true
+func StreamBody(w: &mut http.ChunkWriter, idx: usize) uses /net:rw {
+    w.Write(htmlFor(idx))
 }

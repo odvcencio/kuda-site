@@ -1,13 +1,14 @@
 [package]
 name = "kuda_site"
-version = "0.13.0"
+module = "github.com/odvcencio/kuda-site"
+version = "0.14.0"
 edition = "2026"
 
 [dependencies]
-shimu = "github.com/odvcencio/shimu@v0.1.0"
+shimu = "github.com/odvcencio/shimu@v0.4.0"
 
 [targets]
 enabled = ["bin", "wasm32"]
 
 [capabilities]
-allow = ["/net:rw", "/fs:rw", "/rand:ro", "/clock:ro", "/proc:exec", "/io/stdout:wo"]
+allow = ["/net:rw", "/fs:rw", "/rand:ro", "/clock:ro", "/proc:exec", "/env:ro", "/io/stdout:wo"]

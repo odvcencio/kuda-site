@@ -1,7 +1,7 @@
 pkg main
 
-import kuda_site.server
+import "github.com/odvcencio/kuda-site/server"
 
-func main() -> i32 uses /net:rw, /fs:rw, /clock:ro, /rand:ro, /proc:exec {
+func main() -> i32 uses /net:rw, /fs:rw, /clock:ro, /rand:ro, /proc:exec, /env:ro, /io/stdout:wo {
     return server.Listen("0.0.0.0:8080")
 }

@@ -4,7 +4,6 @@
 // Usage:
 //   ./scripts/deploy.kd --dry-run
 //   ./scripts/deploy.kd
-
 func runStep(label: str, bin: str, args: []str, dryRun: bool) -> i32 uses /proc:exec, /io/stdout:wo {
     println("==> {}", label)
     if dryRun {
@@ -33,66 +32,79 @@ func main() -> i32 uses /proc:exec, /fs:rw, /io/stdout:wo {
             dryRun = true
         }
     }
-
     let kudaBin: str = "/home/draco/work/.runtime/kuda-bin"
-
     var lintArgs: [3]str = ["md", "lint", "docs/content"]
-    if runStep("Lint Markdown++ docs", kudaBin, lintArgs[..], dryRun) != 0 { return 1 }
-
+    if runStep("Lint Markdown++ docs", kudaBin, lintArgs[..], dryRun) != 0 {
+        return 1
+    }
     var exArgs: [3]str = ["md", "check-examples", "docs/content"]
-    if runStep("Check Markdown++ Kuda examples", kudaBin, exArgs[..], dryRun) != 0 { return 2 }
-
+    if runStep("Check Markdown++ Kuda examples", kudaBin, exArgs[..], dryRun) != 0 {
+        return 2
+    }
     var chkArgs: [3]str = ["check", "--no-cache", "."]
-    if runStep("Check kuda-site project", kudaBin, chkArgs[..], dryRun) != 0 { return 3 }
-
+    if runStep("Check kuda-site project", kudaBin, chkArgs[..], dryRun) != 0 {
+        return 3
+    }
     var binArgs: [5]str = ["build", "--no-cache", "-o", "dist/kuda-site", "."]
-    if runStep("Build static kuda-site binary", kudaBin, binArgs[..], dryRun) != 0 { return 4 }
-
+    if runStep("Build static kuda-site binary", kudaBin, binArgs[..], dryRun) != 0 {
+        return 4
+    }
     var wasmArgs: [5]str = ["build", "--no-cache", "-o", "dist/client.wasm", "scene/client.kd"]
-    if runStep("Build freestanding client.wasm", kudaBin, wasmArgs[..], dryRun) != 0 { return 5 }
-
-    var stageArgs: [2]str = ["-p", "/tmp/kuda-site-docker-ctx/bin"]
-    if runStep("Stage Docker context dirs", "/bin/mkdir", stageArgs[..], dryRun) != 0 { return 6 }
-
-    var stageDistArgs: [4]str = ["-p", "/tmp/kuda-site-docker-ctx/dist", "/tmp/kuda-site-docker-ctx/public", "/tmp/kuda-site-docker-ctx/assets"]
-    if runStep("Stage Docker dirs", "/bin/mkdir", stageDistArgs[..], dryRun) != 0 { return 6 }
-
+    if runStep("Build freestanding client.wasm", kudaBin, wasmArgs[..], dryRun) != 0 {
+        return 5
+    }
+    var stageArgs: [5]str = ["-p", "/tmp/kuda-site-docker-ctx/bin", "/tmp/kuda-site-docker-ctx/dist", "/tmp/kuda-site-docker-ctx/public", "/tmp/kuda-site-docker-ctx/assets"]
+    if runStep("Stage Docker context dirs", "/bin/mkdir", stageArgs[..], dryRun) != 0 {
+        return 6
+    }
     var cpSiteArgs: [2]str = ["dist/kuda-site", "/tmp/kuda-site-docker-ctx/kuda-site"]
-    if runStep("Copy kuda-site binary", "/bin/cp", cpSiteArgs[..], dryRun) != 0 { return 6 }
-
+    if runStep("Copy kuda-site binary", "/bin/cp", cpSiteArgs[..], dryRun) != 0 {
+        return 6
+    }
     var cpKudaArgs: [2]str = [kudaBin, "/tmp/kuda-site-docker-ctx/bin/kuda"]
-    if runStep("Copy kuda compiler", "/bin/cp", cpKudaArgs[..], dryRun) != 0 { return 6 }
-
+    if runStep("Copy kuda 0.14.0 compiler", "/bin/cp", cpKudaArgs[..], dryRun) != 0 {
+        return 6
+    }
     var cpFtlcArgs: [2]str = ["/home/draco/.local/bin/ftlc", "/tmp/kuda-site-docker-ctx/bin/ftlc"]
-    if runStep("Copy ftlc backend", "/bin/cp", cpFtlcArgs[..], dryRun) != 0 { return 6 }
-
-    var cpBootArgs: [2]str = ["../shimu/dist/boot.js", "/tmp/kuda-site-docker-ctx/dist/boot.js"]
-    if runStep("Copy shimu boot.js", "/bin/cp", cpBootArgs[..], dryRun) != 0 { return 6 }
-
+    if runStep("Copy ftlc backend", "/bin/cp", cpFtlcArgs[..], dryRun) != 0 {
+        return 6
+    }
+    var cpBootArgs: [2]str = ["dist/boot.js", "/tmp/kuda-site-docker-ctx/dist/boot.js"]
+    if runStep("Copy boot.js", "/bin/cp", cpBootArgs[..], dryRun) != 0 {
+        return 6
+    }
     var cpWasmArgs: [2]str = ["dist/client.wasm", "/tmp/kuda-site-docker-ctx/dist/client.wasm"]
-    if runStep("Copy client.wasm", "/bin/cp", cpWasmArgs[..], dryRun) != 0 { return 6 }
-
+    if runStep("Copy client.wasm", "/bin/cp", cpWasmArgs[..], dryRun) != 0 {
+        return 6
+    }
     var cpPubArgs: [3]str = ["-a", "public/.", "/tmp/kuda-site-docker-ctx/public"]
-    if runStep("Copy public assets", "/bin/cp", cpPubArgs[..], dryRun) != 0 { return 6 }
-
+    if runStep("Copy public assets", "/bin/cp", cpPubArgs[..], dryRun) != 0 {
+        return 6
+    }
     var cpAssetsArgs: [3]str = ["-a", "assets/.", "/tmp/kuda-site-docker-ctx/assets"]
-    if runStep("Copy brand and grammar assets", "/bin/cp", cpAssetsArgs[..], dryRun) != 0 { return 6 }
-
-    var dockerBuildArgs: [6]str = ["build", "-t", "harbor.draco.quest/orchard/kuda-site:v3", "-f", "Dockerfile", "/tmp/kuda-site-docker-ctx"]
-    if runStep("Build container image", "/usr/bin/docker", dockerBuildArgs[..], dryRun) != 0 { return 7 }
-
-    var dockerPushArgs: [2]str = ["push", "harbor.draco.quest/orchard/kuda-site:v3"]
-    if runStep("Push image to Harbor", "/usr/bin/docker", dockerPushArgs[..], dryRun) != 0 { return 8 }
-
+    if runStep("Copy brand and grammar assets", "/bin/cp", cpAssetsArgs[..], dryRun) != 0 {
+        return 6
+    }
+    var dockerBuildArgs: [6]str = ["build", "-t", "harbor.draco.quest/orchard/kuda-site:v8", "-f", "Dockerfile", "/tmp/kuda-site-docker-ctx"]
+    if runStep("Build container image", "/usr/bin/docker", dockerBuildArgs[..], dryRun) != 0 {
+        return 7
+    }
+    var dockerPushArgs: [2]str = ["push", "harbor.draco.quest/orchard/kuda-site:v8"]
+    if runStep("Push image to Harbor", "/usr/bin/docker", dockerPushArgs[..], dryRun) != 0 {
+        return 8
+    }
     var applyArgs: [5]str = ["apply", "-n", "m31labs", "-f", "k8s/deployment.yaml"]
-    if runStep("Apply Kubernetes Deployment", "/usr/bin/kubectl", applyArgs[..], dryRun) != 0 { return 9 }
-
+    if runStep("Apply Kubernetes Deployment", "/usr/bin/kubectl", applyArgs[..], dryRun) != 0 {
+        return 9
+    }
     var rolloutArgs: [6]str = ["rollout", "status", "-n", "m31labs", "deployment/kuda-site", "--timeout=120s"]
-    if runStep("Wait for rollout", "/usr/bin/kubectl", rolloutArgs[..], dryRun) != 0 { return 10 }
-
+    if runStep("Wait for rollout", "/usr/bin/kubectl", rolloutArgs[..], dryRun) != 0 {
+        return 10
+    }
     var curlArgs: [2]str = ["-fsS", "https://kuda.m31labs.dev/healthz"]
-    if runStep("Verify live /healthz", "/usr/bin/curl", curlArgs[..], dryRun) != 0 { return 11 }
-
+    if runStep("Verify live /healthz", "/usr/bin/curl", curlArgs[..], dryRun) != 0 {
+        return 11
+    }
     println("Deploy pipeline complete.")
     return 0
 }

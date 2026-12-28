@@ -1,8 +1,51 @@
-pkg kuda_site.server
+pkg server
 
-import std.text
+import "std/text"
 
-// Real capability-gated, zero-shell compiler runner backed by proc.run.
+@repr(u8)
+@derive(Eq)
+enum CompilerMode : u8 {
+    Check = 0,
+    Verify = 1,
+    Fmt = 2,
+    Run = 3,
+    Bin = 4,
+    Wasm32 = 5,
+}
+
+func ParseMode(raw: []u8) -> ?CompilerMode {
+    if text.Equal(raw, b"check") {
+        return some(.Check)
+    }
+    if text.Equal(raw, b"verify") {
+        return some(.Verify)
+    }
+    if text.Equal(raw, b"fmt") {
+        return some(.Fmt)
+    }
+    if text.Equal(raw, b"run") {
+        return some(.Run)
+    }
+    if text.Equal(raw, b"bin") {
+        return some(.Bin)
+    }
+    if text.Equal(raw, b"wasm32") {
+        return some(.Wasm32)
+    }
+    return none
+}
+
+func ModeName(mode: CompilerMode) -> []u8 {
+    return match mode {
+    .Check => b"check",
+    .Verify => b"verify",
+    .Fmt => b"fmt",
+    .Run => b"run",
+    .Bin => b"bin",
+    .Wasm32 => b"wasm32",
+}
+}
+
 struct RunResult {
     ok: bool,
     exitCode: i32,
@@ -23,142 +66,123 @@ func KudaBin() -> str uses /fs:ro {
 
 func writeSource(path: str, src: []u8) -> bool uses /fs:rw {
     let f = fs.open_rw(path)
-    if f.err != 0 { return false }
+    guard f.err == 0 else {
+        return false
+    }
     defer fs.close(f.val)
     let tr = fs.truncate(f.val, 0u64)
-    if tr.err != 0 { return false }
-    if src.len == 0 { return true }
+    guard tr.err == 0 else {
+        return false
+    }
+    if src.len == 0 {
+        return true
+    }
     let w = fs.pwrite(f.val, 0u64, src)
     return w.err == 0 && w.val == src.len
 }
 
 func copyMsg(mut out: []mut u8, msg: []u8) -> usize {
     var n = msg.len
-    if n > out.len { n = out.len }
-    for i in 0..n { out[i] = msg[i] }
+    if n > out.len {
+        n = out.len
+    }
+    for i in 0..n {
+        out[i] = msg[i]
+    }
     return n
 }
 
-func hasSubstr(hay: []u8, needle: []u8) -> bool {
-    if needle.len == 0 { return true }
-    if needle.len > hay.len { return false }
-    let limit = hay.len - needle.len + 1
-    for i in 0..limit {
-        var matched = true
-        for j in 0..needle.len {
-            if hay[i + j] != needle[j] {
-                matched = false
-                break
-            }
-        }
-        if matched { return true }
-    }
-    return false
-}
-
 func compileTimeFileReadDenied(src: []u8) -> bool {
-    return hasSubstr(src, b"@mdpp_file") ||
-        hasSubstr(src, b"@embed") ||
-        hasSubstr(src, b"@include")
+    return text.IndexOfSub(src, b"@mdpp_file") >= 0 || text.IndexOfSub(src, b"@embed") >= 0 || text.IndexOfSub(src, b"@include") >= 0
 }
 
 func runSandboxDenied(src: []u8) -> bool {
-    return hasSubstr(src, b"/proc:") ||
-        hasSubstr(src, b"/net:") ||
-        hasSubstr(src, b"/fs:") ||
-        hasSubstr(src, b"/unsafe") ||
-        hasSubstr(src, b"/env") ||
-        hasSubstr(src, b"extern") ||
-        hasSubstr(src, b"fs.") ||
-        hasSubstr(src, b"net.") ||
-        hasSubstr(src, b"proc.") ||
-        hasSubstr(src, b"os.") ||
-        hasSubstr(src, b"unsafe")
+    return text.IndexOfSub(src, b"/proc:") >= 0 || text.IndexOfSub(src, b"/net:") >= 0 || text.IndexOfSub(src, b"/fs:") >= 0 || text.IndexOfSub(src, b"/unsafe") >= 0 || text.IndexOfSub(src, b"/env") >= 0 || text.IndexOfSub(src, b"extern") >= 0 || text.IndexOfSub(src, b"fs.") >= 0 || text.IndexOfSub(src, b"net.") >= 0 || text.IndexOfSub(src, b"proc.") >= 0 || text.IndexOfSub(src, b"os.") >= 0 || text.IndexOfSub(src, b"unsafe") >= 0
 }
 
-func RunCompiler(kudaBin: str, mode: []u8, source: []u8, mut out: []mut u8) -> RunResult uses /fs:rw, /proc:exec {
+func RunCompiler(kudaBin: str, mode: CompilerMode, source: []u8, mut out: []mut u8) -> RunResult uses /fs:rw, /proc:exec {
     var r: RunResult
     if compileTimeFileReadDenied(source) {
-        r.ok = false
         r.exitCode = 126
         r.label = b"Sandbox refused"
         r.len = copyMsg(out, b"Playground blocks compile-time file read directives (@mdpp_file, @embed, @include).")
         return r
     }
-    if text.Equal(mode, b"run") && runSandboxDenied(source) {
-        r.ok = false
+    if mode == .Run && runSandboxDenied(source) {
         r.exitCode = 126
         r.label = b"Sandbox refused"
         r.len = copyMsg(out, b"Playground Run blocks sources referencing /proc:, /net:, /fs:, /unsafe, /env, fs., net., proc., os., unsafe, or extern. Use Check, Verify, or Binary instead.")
         return r
     }
-
     let srcPath: str = "/tmp/kuda-play-0.kd"
-    if !writeSource(srcPath, source) {
-        r.ok = false
+    guard writeSource(srcPath, source) else {
         r.exitCode = 5
         r.label = b"Write failed"
         r.len = copyMsg(out, b"Unable to write playground source to /tmp.")
         return r
     }
-
     var args: [6]str
-    var argc: usize = 0
-    if text.Equal(mode, b"verify") {
+    let argc: usize = match mode {
+    .Verify => {
         args[0] = "verify"
         args[1] = "--json"
         args[2] = srcPath
-        argc = 3
-    } else if text.Equal(mode, b"fmt") {
+        3
+    },
+    .Fmt => {
         args[0] = "fmt"
         args[1] = srcPath
-        argc = 2
-    } else if text.Equal(mode, b"run") {
+        2
+    },
+    .Run => {
         args[0] = "run"
         args[1] = "--no-cache"
         args[2] = srcPath
-        argc = 3
-    } else if text.Equal(mode, b"bin") {
+        3
+    },
+    .Bin => {
         args[0] = "build"
         args[1] = "--target=bin"
         args[2] = "--no-cache"
         args[3] = "-o"
         args[4] = "/tmp/kuda-play-0.bin"
         args[5] = srcPath
-        argc = 6
-    } else if text.Equal(mode, b"wasm32") {
+        6
+    },
+    .Wasm32 => {
         args[0] = "build"
         args[1] = "--target=wasm32"
         args[2] = "--no-cache"
         args[3] = "-o"
         args[4] = "/tmp/kuda-play-0.wasm"
         args[5] = srcPath
-        argc = 6
-    } else {
+        6
+    },
+    .Check => {
         args[0] = "check"
         args[1] = "--no-cache"
         args[2] = srcPath
-        argc = 3
-    }
-
+        3
+    },
+}
     var outLen: usize = 0
     let res = proc.run(kudaBin, args[0..argc], b"", out, &mut outLen, 2500)
     if res.err == 110 {
-        r.ok = false
         r.exitCode = 110
         r.label = b"Timed out (2500 ms)"
         r.len = copyMsg(out, b"Compiler run exceeded the 2500 ms sandbox timeout.")
         return r
     }
-    if res.err != 0 {
-        r.ok = false
+    guard res.err == 0 else {
         r.exitCode = res.err
         r.label = b"Sandbox error"
         r.len = copyMsg(out, b"Failed to launch compiler process.")
         return r
     }
     r.exitCode = res.val
-    if outLen > out.len { outLen = out.len }
+    if outLen > out.len {
+        outLen = out.len
+    }
     r.len = outLen
     if res.val == 0 {
         r.ok = true
@@ -167,7 +191,6 @@ func RunCompiler(kudaBin: str, mode: []u8, source: []u8, mut out: []mut u8) -> R
             r.len = copyMsg(out, b"Completed with exit status 0.")
         }
     } else {
-        r.ok = false
         r.label = b"Diagnostics / error"
         if r.len == 0 {
             r.len = copyMsg(out, b"Compiler exited with a non-zero status.")

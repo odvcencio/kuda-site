@@ -1,20 +1,55 @@
-pkg kuda_site.pages
+pkg pages
 
-import x.web
-import std.text
-import shimu.net.http
-import shimu.web.highlight
-import kuda_site.presets
-import kuda_site.docs
+import (
+    "std/http"
+    "std/text"
+    "github.com/odvcencio/shimu/web/highlight"
+    "github.com/odvcencio/kuda-site/docs"
+    "github.com/odvcencio/kuda-site/presets"
+)
+
+@repr(u8)
+@derive(Eq)
+enum NavTab : u8 {
+    None = 0,
+    Home = 1,
+    Docs = 2,
+    Playground = 3,
+    Scene3D = 4,
+}
+
+@repr(u8)
+@derive(Eq)
+enum PageScript : u8 {
+    None = 0,
+    Playground = 1,
+    Scene3D = 2,
+}
+
+struct PlaygroundPage {
+    presetIdx: usize,
+    source: []u8,
+    mode: []u8,
+    csrf: []u8,
+    cookieHdr: []u8,
+    hasOutput: bool,
+    ok: bool,
+    statusLabel: []u8,
+    output: []u8,
+}
 
 // Static .bss caches filled once at startup via gotreesitter + assets/grammar/kuda.bin.
 var g_home_pool: [32768]u8
+
 var g_home_off: [4]usize
+
 var g_home_len: [4]usize
+
 var g_home_warm: bool
 
 // Static .bss scratch for live highlighting and native .kdm rendering.
 var g_live_hl: [16384]u8
+
 var g_tpl: [8192]u8
 
 // Compile-time embedded Shimu emblem SVG (zero runtime /fs access).
@@ -23,16 +58,119 @@ func shimuMarkSVG() -> []u8 {
 }
 
 func homeSnippet(id: usize) -> []u8 {
-    if id == 1 {
-        return b"pkg memory_demo\n\n// Lexical arena and disjoint mutable slice split\nfunc Transform(buf: []mut u8, mid: usize) -> usize {\n    let left = buf.split_at_mut_left(mid)\n    let right = buf.split_at_mut_right(mid)\n    for i in 0..left.len {\n        left[i] = left[i] ^ 0x5au8\n    }\n    for i in 0..right.len {\n        right[i] = right[i] + 1u8\n    }\n    return left.len + right.len\n}\n\n@wire(size = 16, align = 4)\nstruct FrameHead {\n    seq: u64le,\n    len: u32le,\n    crc: u32le,\n}\n"
+    return match id {
+    1 => str.as_bytes("""
+pkg memory_demo
+
+// Lexical arena and disjoint mutable slice split
+func Transform(buf: []mut u8, mid: usize) -> usize {
+    let left = buf.split_at_mut_left(mid)
+    let right = buf.split_at_mut_right(mid)
+    for i in 0..left.len {
+        left[i] = left[i] ^ 0x5au8
     }
-    if id == 2 {
-        return b"pkg expressive_demo\n\n// Zero-alloc closures, SIMD, const generics, and rich errors\nstruct ArrayVec<T, const N: usize> {\n    data: [N]T,\n    len: u32,\n}\n\nfunc Dot4(a: Vec<f32, 4>, b: Vec<f32, 4>) -> f32 {\n    return simd.reduce_add(a * b)\n}\n\nenum ParseError {\n    InvalidByte { offset: u32, byte: u8 }\n    EmptyInput\n}\n\nfunc CheckHead(data: []u8) -> u8 ! ParseError {\n    guard data.len > 0 else { fail ParseError.EmptyInput }\n    return data[0]\n}\n"
+    for i in 0..right.len {
+        right[i] = right[i] + 1u8
     }
-    if id == 3 {
-        return b"pkg verify_demo\n\ncapability ReadSamples {\n    read(dst: []mut u8) -> !usize\n}\n\n@deterministic\n@realtime(max_stack = 4KiB, alloc = 0)\nfunc EulerStep(pos: f64, vel: f64, dt: f64) -> f64 {\n    return (pos + vel * dt) * (1.0 - 2.0 * dt)\n}\n\n// Rejects I/O, alloc, and .context() at build time\n// Every math.kd function runs without libm\n"
-    }
-    return b"pkg telemetry\n\ncapability ReadSamples {\n    read(dst: []mut u8) -> !usize\n}\n\ncapability ReadWriteSamples {\n    read(dst: []mut u8) -> !usize\n    write(src: []u8) -> !usize\n}\n\ncap Samples at \"/samples\" {\n    file \"pcm\": rw u8,\n}\n\n@entry(\"pcm\")\nimpl ReadSamples for Samples {}\n\n@entry(\"pcm\")\nimpl ReadWriteSamples for Samples {}\n\n@wire(size = 24, align = 4)\nstruct PacketHeader {\n    magic: u32le = 0x4b554441,\n    version: u16le = 1,\n    kind: u16le,\n    seq: u32le,\n    len: u32le,\n    status: i32le,\n    flags: u32le,\n}\n\n@prove_fused\n@budget(stack = 32KiB, alloc = 0)\nfunc EnergySum(samples: []f32, gain: f32) -> f32 {\n    return samples.iter().map(|s| s * gain).filter(|s| s > 0.0f32).sum()\n}\n\n@budget(stack = 32KiB, alloc = 0)\nfunc Process(buf: []mut u8) -> !usize uses /samples/pcm:rw {\n    let parent = Samples_open_pcm_as_ReadWriteSamples()?\n    let ro: Grant<Samples, ReadSamples> = delegate(&parent)?\n    let n = ro.read(buf)?\n    clunk(ro)\n    clunk(parent)\n    return n\n}\n"
+    return left.len + right.len
+}
+
+@wire(size = 16, align = 4)
+struct FrameHead {
+    seq: u64le,
+    len: u32le,
+    crc: u32le,
+}
+"""),
+    2 => str.as_bytes("""
+pkg expressive_demo
+
+// Zero-alloc closures, SIMD, const generics, and rich errors
+struct ArrayVec<T, const N: usize> {
+    data: [N]T,
+    len: u32,
+}
+
+func Dot4(a: Vec<f32, 4>, b: Vec<f32, 4>) -> f32 {
+    return simd.reduce_add(a * b)
+}
+
+enum ParseError {
+    InvalidByte { offset: u32, byte: u8 }
+    EmptyInput
+}
+
+func CheckHead(data: []u8) -> u8 ! ParseError {
+    guard data.len > 0 else { fail ParseError.EmptyInput }
+    return data[0]
+}
+"""),
+    3 => str.as_bytes("""
+pkg verify_demo
+
+capability ReadSamples {
+    read(dst: []mut u8) -> !usize
+}
+
+@deterministic
+@realtime(max_stack = 4KiB, alloc = 0)
+func EulerStep(pos: f64, vel: f64, dt: f64) -> f64 {
+    return (pos + vel * dt) * (1.0 - 2.0 * dt)
+}
+
+// Rejects I/O, alloc, and .context() at build time
+// Every math.kd function runs without libm
+"""),
+    _ => str.as_bytes("""
+pkg telemetry
+
+capability ReadSamples {
+    read(dst: []mut u8) -> !usize
+}
+
+capability ReadWriteSamples {
+    read(dst: []mut u8) -> !usize
+    write(src: []u8) -> !usize
+}
+
+cap Samples at "/samples" {
+    file "pcm": rw u8,
+}
+
+@entry("pcm")
+impl ReadSamples for Samples {}
+
+@entry("pcm")
+impl ReadWriteSamples for Samples {}
+
+@wire(size = 24, align = 4)
+struct PacketHeader {
+    magic: u32le = 0x4b554441,
+    version: u16le = 1,
+    kind: u16le,
+    seq: u32le,
+    len: u32le,
+    status: i32le,
+    flags: u32le,
+}
+
+@prove_fused
+@budget(stack = 32KiB, alloc = 0)
+func EnergySum(samples: []f32, gain: f32) -> f32 {
+    return samples.iter().map(|s| s * gain).filter(|s| s > 0.0f32).sum()
+}
+
+@budget(stack = 32KiB, alloc = 0)
+func Process(buf: []mut u8) -> !usize uses /samples/pcm:rw {
+    let parent = Samples_open_pcm_as_ReadWriteSamples()?
+    let ro: Grant<Samples, ReadSamples> = delegate(&parent)?
+    let n = ro.read(buf)?
+    clunk(ro)
+    clunk(parent)
+    return n
+}
+"""),
+}
 }
 
 // WarmHighlights highlights all landing Kuda snippets once using gotreesitter + kuda.bin.
@@ -56,286 +194,280 @@ func WarmHighlights(kudaBin: str) uses /proc:exec {
 func writeHighlighted(w: &mut http.ChunkWriter, kudaBin: str, code: []u8) uses /net:rw, /proc:exec {
     let n = highlight.Highlight(kudaBin, "assets/grammar/kuda.bin", code, g_live_hl[..])
     if n <= g_live_hl.len {
-        http.Write(w, g_live_hl[0..n])
+        w.Write(g_live_hl[0..n])
     } else {
-        http.WriteEsc(w, code)
+        w.WriteEsc(code)
     }
 }
 
 func writeTpl(w: &mut http.ChunkWriter, n: usize) uses /net:rw {
     if n <= g_tpl.len {
-        http.Write(w, g_tpl[0..n])
+        w.Write(g_tpl[0..n])
     }
 }
 
 func writeHomeCodeWindow(w: &mut http.ChunkWriter, title: []u8, id: usize, cls: []u8) uses /net:rw {
-    http.Write(w, b"<div class=\"")
-    http.Write(w, cls)
-    http.Write(w, b"\"><div class=\"code-bar\"><span>")
-    http.WriteEsc(w, title)
-    http.Write(w, b"</span><span>Kuda v0.11.0</span></div><pre class=\"code-block\"><code>")
+    w.Write(b"<div class=\"")
+    w.Write(cls)
+    w.Write(b"\"><div class=\"code-bar\"><span>")
+    w.WriteEsc(title)
+    w.Write(b"</span><span>Kuda v0.14.0</span></div><pre class=\"code-block\"><code>")
     if g_home_warm && g_home_len[id] > 0 {
         let off = g_home_off[id]
-        let end = off + g_home_len[id]
-        http.Write(w, g_home_pool[off..end])
+        w.Write(g_home_pool[off..off + g_home_len[id]])
     } else {
-        http.WriteEsc(w, homeSnippet(id))
+        w.WriteEsc(homeSnippet(id))
     }
-    http.Write(w, b"</code></pre></div>")
+    w.Write(b"</code></pre></div>")
 }
 
 func writeNavLink(w: &mut http.ChunkWriter, href: []u8, label: []u8, current: bool) uses /net:rw {
-    http.Write(w, b"<a href=\"")
-    http.Write(w, href)
+    w.Write(b"<a href=\"")
+    w.Write(href)
     if current {
-        http.Write(w, b"\" aria-current=\"page\">")
+        w.Write(b"\" aria-current=\"page\">")
     } else {
-        http.Write(w, b"\">")
+        w.Write(b"\">")
     }
-    http.WriteEsc(w, label)
-    http.Write(w, b"</a>")
+    w.WriteEsc(label)
+    w.Write(b"</a>")
 }
 
-func writeDocHead(w: &mut http.ChunkWriter, title: []u8, desc: []u8, activeRoute: usize) uses /net:rw {
-    http.Write(w, b"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>")
-    http.WriteEsc(w, title)
-    http.Write(w, b"</title><meta name=\"description\" content=\"")
-    http.WriteEsc(w, desc)
-    http.Write(w, b"\"><meta property=\"og:image\" content=\"/assets/brand/kuda-social-card.svg\"><link rel=\"icon\" type=\"image/svg+xml\" href=\"/assets/brand/kuda-favicon.svg\"><link rel=\"stylesheet\" href=\"/app.css?v=6\"></head><body>")
-    if activeRoute == 1 {
-        http.Write(w, b"<header class=\"site-header site-header--hero\">")
+func writeDocHead(w: &mut http.ChunkWriter, title: []u8, desc: []u8, active: NavTab) uses /net:rw {
+    w.Write(b"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>")
+    w.WriteEsc(title)
+    w.Write(b"</title><meta name=\"description\" content=\"")
+    w.WriteEsc(desc)
+    w.Write(b"\"><meta property=\"og:image\" content=\"/assets/brand/kuda-social-card.svg\"><link rel=\"icon\" type=\"image/svg+xml\" href=\"/assets/brand/kuda-favicon.svg\"><link rel=\"stylesheet\" href=\"/app.css?v=7\"></head><body>")
+    if active == .Home {
+        w.Write(b"<header class=\"site-header site-header--hero\">")
     } else {
-        http.Write(w, b"<header class=\"site-header\">")
+        w.Write(b"<header class=\"site-header\">")
     }
-    http.Write(w, b"<div class=\"nav-inner\"><a class=\"brand\" href=\"/\"><img src=\"/assets/brand/kuda-mark-transparent-dark.svg\" alt=\"\" width=\"28\" height=\"28\"><span>Kuda</span></a><nav class=\"nav-links\" aria-label=\"Primary\">")
-    writeNavLink(w, b"/docs", b"Docs", activeRoute == 2)
-    writeNavLink(w, b"/scene3d", b"3D", activeRoute == 5)
-    writeNavLink(w, b"/playground", b"Playground", activeRoute == 4)
-    http.Write(w, b"<a href=\"https://github.com/odvcencio/kuda\" rel=\"noopener\">GitHub</a></nav></div></header><main>")
+    w.Write(b"<div class=\"nav-inner\"><a class=\"brand\" href=\"/\"><img src=\"/assets/brand/kuda-mark-transparent-dark.svg\" alt=\"\" width=\"28\" height=\"28\"><span>Kuda</span></a><nav class=\"nav-links\" aria-label=\"Primary\">")
+    writeNavLink(w, b"/docs", b"Docs", active == .Docs)
+    writeNavLink(w, b"/scene3d", b"3D", active == .Scene3D)
+    writeNavLink(w, b"/playground", b"Playground", active == .Playground)
+    w.Write(b"<a href=\"https://shimu.m31labs.dev\" rel=\"noopener\">Shimu</a>")
+    w.Write(b"<a href=\"https://github.com/odvcencio/kuda\" rel=\"noopener\">GitHub</a></nav></div></header><main>")
 }
 
-func writeDocFoot(w: &mut http.ChunkWriter, scriptMode: usize) uses /net:rw {
-    http.Write(w, b"</main><footer class=\"site-footer\"><div class=\"footer-inner\"><div class=\"footer-brand\"><a href=\"/\"><img src=\"/assets/brand/kuda-m31-lockup-dark.svg\" alt=\"Kuda by M31 Labs\" height=\"44\"></a><a class=\"footer-shimu\" href=\"/docs/web-and-kdm\">")
-    http.Write(w, shimuMarkSVG())
-    http.Write(w, b"<span>Built in Kuda with Shimu · ζ Andromedae</span></a></div><div class=\"footer-links\"><a href=\"/docs\">Docs</a><a href=\"/docs/spec\">Spec</a><a href=\"/scene3d\">3D</a><a href=\"/playground\">Playground</a><a href=\"https://github.com/odvcencio/kuda\" rel=\"noopener\">GitHub</a></div></div></footer>")
-    if scriptMode == 1 {
-        http.Write(w, b"<script src=\"/play-editor.js?v=6\" defer></script>")
-    } else if scriptMode == 2 {
-        http.Write(w, b"<script type=\"module\" src=\"/scene3d-host.js?v=6\"></script>")
+func writeDocFoot(w: &mut http.ChunkWriter, script: PageScript) uses /net:rw {
+    w.Write(b"</main><footer class=\"site-footer\"><div class=\"footer-inner\"><div class=\"footer-brand\"><a href=\"/\"><img src=\"/assets/brand/kuda-m31-lockup-dark.svg\" alt=\"Kuda by M31 Labs\" height=\"44\"></a><a class=\"footer-shimu\" href=\"https://shimu.m31labs.dev\" rel=\"noopener\">")
+    w.Write(shimuMarkSVG())
+    w.Write(b"<span>Built in Kuda v0.14.0 with Shimu v0.4.0 · ζ Andromedae</span></a></div><div class=\"footer-links\"><a href=\"/docs\">Docs</a><a href=\"/docs/spec\">Spec</a><a href=\"/scene3d\">3D</a><a href=\"/playground\">Playground</a><a href=\"https://shimu.m31labs.dev\" rel=\"noopener\">Shimu</a><a href=\"https://github.com/odvcencio/kuda\" rel=\"noopener\">GitHub</a></div></div></footer>")
+    if script == .Playground {
+        w.Write(b"<script src=\"/play-editor.js?v=7\" defer></script>")
+    } else if script == .Scene3D {
+        w.Write(b"<script type=\"module\" src=\"/scene3d-host.js?v=7\"></script>")
     }
-    http.Write(w, b"</body></html>")
+    w.Write(b"</body></html>")
 }
 
 func writeModeRadio(w: &mut http.ChunkWriter, val: []u8, label: []u8, selected: []u8) uses /net:rw {
-    http.Write(w, b"<label class=\"mode-option\"><input type=\"radio\" name=\"mode\" value=\"")
-    http.Write(w, val)
+    w.Write(b"<label class=\"mode-option\"><input type=\"radio\" name=\"mode\" value=\"")
+    w.Write(val)
     if text.Equal(val, selected) {
-        http.Write(w, b"\" checked>")
+        w.Write(b"\" checked>")
     } else {
-        http.Write(w, b"\">")
+        w.Write(b"\">")
     }
-    http.Write(w, b"<span>")
-    http.WriteEsc(w, label)
-    http.Write(w, b"</span></label>")
+    w.Write(b"<span>")
+    w.WriteEsc(label)
+    w.Write(b"</span></label>")
 }
 
 // Landing page (Tier 1: strictly 0 B JS, native .kdm components + .bss highlights)
-func SendLanding(fd: i32) -> bool uses /net:rw {
-    if !http.SendChunkedHead(fd, 200, b"text/html; charset=utf-8", b"Cache-Control: public, max-age=60\r\n") { return false }
-    var w = http.NewWriter(fd)
-    writeDocHead(&mut w, b"Kuda v0.11.0 | Systems, web, and 3D in one verified language", b"Zero-GC systems, web, 3D, and formal verification in one language with Plan 9 capabilities and six compilation targets.", 1)
-
-    http.Write(&mut w, b"<section class=\"hero\"><div class=\"hero-inner\">")
+func SendLanding(res: &http.Response) -> bool uses /net:rw {
+    guard res.StartHTML(200, b"Cache-Control: public, max-age=60\r\n") else {
+        return true
+    }
+    var w = res.Writer()
+    writeDocHead(&mut w, b"Kuda v0.14.0 | Systems, web, and 3D in one verified language", b"Zero-GC systems, web, 3D, and formal verification in one language with Plan 9 capabilities, std/http, and six compilation targets.", .Home)
+    w.Write(b"<section class=\"hero\"><div class=\"hero-inner\">")
     writeTpl(&mut w, RenderLandingHeroHead(g_tpl[..], b"", b""))
     writeHomeCodeWindow(&mut w, b"telemetry.kd", 0, b"hero-stage")
-    http.Write(&mut w, b"</div></section>")
-
-    http.Write(&mut w, b"<section class=\"band\"><div class=\"split\">")
+    w.Write(b"</div></section>")
+    w.Write(b"<section class=\"band\"><div class=\"split\">")
     writeTpl(&mut w, RenderLandingMemoryCopy(g_tpl[..], b"", b""))
     writeHomeCodeWindow(&mut w, b"memory.kd", 1, b"feature-code")
-    http.Write(&mut w, b"</div></section>")
-
-    http.Write(&mut w, b"<section class=\"band\"><div class=\"split split--reverse\">")
+    w.Write(b"</div></section>")
+    w.Write(b"<section class=\"band\"><div class=\"split split--reverse\">")
     writeHomeCodeWindow(&mut w, b"expressive.kd", 2, b"feature-code")
     writeTpl(&mut w, RenderLandingExpressiveCopy(g_tpl[..], b"", b""))
-    http.Write(&mut w, b"</div></section>")
-
-    http.Write(&mut w, b"<section class=\"band\"><div class=\"split\">")
+    w.Write(b"</div></section>")
+    w.Write(b"<section class=\"band\"><div class=\"split\">")
     writeTpl(&mut w, RenderLandingVerifyCopy(g_tpl[..], b"", b""))
     writeHomeCodeWindow(&mut w, b"verify.kd", 3, b"feature-code")
-    http.Write(&mut w, b"</div></section>")
-
-    http.Write(&mut w, b"<section class=\"band\"><div class=\"showcase-pair\"><div class=\"showcase-item\"><div class=\"shimu-heading\"><span class=\"shimu-mark\">")
-    http.Write(&mut w, shimuMarkSVG())
-    http.Write(&mut w, b"</span><h2>Built with Shimu</h2></div><p>Kuda's pure-Kuda web framework, named after ζ Andromedae (Tiānshǐmù, eye of the heavenly pig). Zero-alloc routing, chunked SSR, CSRF actions, and 0 B client JS by default.</p><a class=\"text-link\" href=\"/docs/web-and-kdm\">Meet Shimu and KDM</a></div><div class=\"showcase-item\"><h2>Freestanding WebGPU 3D</h2><p>Explore four interactive 3D scenes driven by a 66 KiB zero-import Kuda WebAssembly module streaming KGPU v2 binary frames, replayed by Kuda's pure-MIR gpu.js runtime.</p><a class=\"text-link\" href=\"/scene3d\">Open the interactive 3D scene</a></div></div></section>")
-
+    w.Write(b"</div></section>")
+    w.Write(b"<section class=\"band\"><div class=\"showcase-pair\"><div class=\"showcase-item\"><div class=\"shimu-heading\"><span class=\"shimu-mark\">")
+    w.Write(shimuMarkSVG())
+    w.Write(b"</span><h2>Built with Shimu</h2></div><p>Kuda's pure-Kuda web framework, named after ζ Andromedae (Tiānshǐmù, eye of the heavenly pig). Layered directly on std/http with zero-alloc SSR, CSRF actions, and 0 B client JS by default.</p><a class=\"text-link\" href=\"https://shimu.m31labs.dev\" rel=\"noopener\">Explore Shimu v0.4.0</a></div><div class=\"showcase-item\"><h2>Freestanding WebGPU 3D</h2><p>Explore four interactive 3D scenes driven by a 66 KiB zero-import Kuda WebAssembly module streaming KGPU v2 binary frames, replayed by Kuda's pure-MIR gpu.js runtime.</p><a class=\"text-link\" href=\"/scene3d\">Open the interactive 3D scene</a></div></div></section>")
     writeTpl(&mut w, RenderLandingTargets(g_tpl[..], b"", b""))
     writeTpl(&mut w, RenderLandingClosing(g_tpl[..], b"", b""))
-    writeDocFoot(&mut w, 0)
-    return http.Finish(&mut w)
+    writeDocFoot(&mut w, .None)
+    return w.Finish()
 }
 
 // Documentation page (Tier 1: strictly 0 B JS, compile-time @mdpp_file HTML)
-func SendDocs(fd: i32, slug: []u8) -> bool uses /net:rw {
+func SendDocs(res: &http.Response, slug: []u8) -> bool uses /net:rw {
     let idx = docs.Find(slug)
     let title = docs.Title(idx)
-    if !http.SendChunkedHead(fd, 200, b"text/html; charset=utf-8", b"Cache-Control: public, max-age=60\r\n") { return false }
-    var w = http.NewWriter(fd)
+    guard res.StartHTML(200, b"Cache-Control: public, max-age=60\r\n") else {
+        return true
+    }
+    var w = res.Writer()
     var pageTitle: [128]u8
     var tn = text.Put(pageTitle[..], 0, title)
-    tn = text.Put(pageTitle[..], tn, b" | Kuda v0.11.0 Docs")
-    writeDocHead(&mut w, pageTitle[0..tn], docs.Summary(idx), 2)
-
-    http.Write(&mut w, b"<div class=\"docs-shell\"><aside class=\"docs-nav\" aria-label=\"Documentation\">")
+    tn = text.Put(pageTitle[..], tn, b" | Kuda v0.14.0 Docs")
+    writeDocHead(&mut w, pageTitle[0..tn], docs.Summary(idx), .Docs)
+    w.Write(b"<div class=\"docs-shell\"><aside class=\"docs-nav\" aria-label=\"Documentation\">")
     for g in 0..docs.GroupCount() {
-        http.Write(&mut w, b"<p class=\"docs-nav-title\">")
-        http.WriteEsc(&mut w, docs.GroupName(g))
-        http.Write(&mut w, b"</p><ul>")
+        w.Write(b"<p class=\"docs-nav-title\">")
+        w.WriteEsc(docs.GroupName(g))
+        w.Write(b"</p><ul>")
         for i in 0..docs.Count() {
             if docs.Group(i) == g {
-                http.Write(&mut w, b"<li><a href=\"/docs/")
-                http.Write(&mut w, docs.Slug(i))
+                w.Write(b"<li><a href=\"/docs/")
+                w.Write(docs.Slug(i))
                 if i == idx {
-                    http.Write(&mut w, b"\" aria-current=\"page\">")
+                    w.Write(b"\" aria-current=\"page\">")
                 } else {
-                    http.Write(&mut w, b"\">")
+                    w.Write(b"\">")
                 }
-                http.WriteEsc(&mut w, docs.Title(i))
-                http.Write(&mut w, b"</a></li>")
+                w.WriteEsc(docs.Title(i))
+                w.Write(b"</a></li>")
             }
         }
-        http.Write(&mut w, b"</ul>")
+        w.Write(b"</ul>")
     }
-    http.Write(&mut w, b"</aside><article class=\"docs-article\">")
+    w.Write(b"</aside><article class=\"docs-article\">")
     if idx == 14 {
-        http.Write(&mut w, b"<div class=\"shimu-doc-mark\">")
-        http.Write(&mut w, shimuMarkSVG())
-        http.Write(&mut w, b"<span>Shimu · ζ Andromedae (Tiānshǐmù 天豕目, eye of the heavenly pig)</span></div>")
+        w.Write(b"<div class=\"shimu-doc-mark\">")
+        w.Write(shimuMarkSVG())
+        w.Write(b"<span>Shimu · ζ Andromedae (Tiānshǐmù 天豕目, eye of the heavenly pig)</span></div>")
     }
-
-    if !http.Flush(&mut w) || !docs.StreamBody(fd, idx) {
-        w.failed = true
-        return false
-    }
-
-    http.Write(&mut w, b"<nav class=\"docs-pager\" aria-label=\"Chapter navigation\">")
+    docs.StreamBody(&mut w, idx)
+    w.Write(b"<nav class=\"docs-pager\" aria-label=\"Chapter navigation\">")
     if idx > 0 {
-        http.Write(&mut w, b"<a href=\"/docs/")
-        http.Write(&mut w, docs.Slug(idx - 1))
-        http.Write(&mut w, b"\">Previous: ")
-        http.WriteEsc(&mut w, docs.Title(idx - 1))
-        http.Write(&mut w, b"</a>")
+        w.Write(b"<a href=\"/docs/")
+        w.Write(docs.Slug(idx - 1))
+        w.Write(b"\">Previous: ")
+        w.WriteEsc(docs.Title(idx - 1))
+        w.Write(b"</a>")
     } else {
-        http.Write(&mut w, b"<span></span>")
+        w.Write(b"<span></span>")
     }
     if idx + 1 < docs.Count() {
-        http.Write(&mut w, b"<a href=\"/docs/")
-        http.Write(&mut w, docs.Slug(idx + 1))
-        http.Write(&mut w, b"\">Next: ")
-        http.WriteEsc(&mut w, docs.Title(idx + 1))
-        http.Write(&mut w, b"</a>")
+        w.Write(b"<a href=\"/docs/")
+        w.Write(docs.Slug(idx + 1))
+        w.Write(b"\">Next: ")
+        w.WriteEsc(docs.Title(idx + 1))
+        w.Write(b"</a>")
     }
-    http.Write(&mut w, b"</nav></article></div>")
-
-    writeDocFoot(&mut w, 0)
-    return http.Finish(&mut w)
+    w.Write(b"</nav></article></div>")
+    writeDocFoot(&mut w, .None)
+    return w.Finish()
 }
 
 // Playground workbench (SSR gotreesitter overlay + /play-editor.js loaded only here)
-func SendPlayground(fd: i32, kudaBin: str, presetIdx: usize, source: []u8, mode: []u8, csrf: []u8, cookieHdr: []u8, hasOutput: bool, ok: bool, statusLabel: []u8, output: []u8) -> bool uses /net:rw, /proc:exec {
+func SendPlayground(res: &http.Response, kudaBin: str, page: &PlaygroundPage) -> bool uses /net:rw, /proc:exec {
     var extra: [256]u8
     var en = text.Put(extra[..], 0, b"Cache-Control: private, no-store\r\n")
-    if cookieHdr.len > 0 { en = text.Put(extra[..], en, cookieHdr) }
-    if !http.SendChunkedHead(fd, 200, b"text/html; charset=utf-8", extra[0..en]) { return false }
-    var w = http.NewWriter(fd)
-    writeDocHead(&mut w, b"Playground | Kuda v0.11.0", b"Run kuda check, verify, fmt, run, native binary, and WebAssembly builds against the real Kuda compiler.", 4)
-
-    http.Write(&mut w, b"<section class=\"play-shell\">")
+    if page.cookieHdr.len > 0 {
+        en = text.Put(extra[..], en, page.cookieHdr)
+    }
+    guard res.StartHTML(200, extra[0..en]) else {
+        return true
+    }
+    var w = res.Writer()
+    writeDocHead(&mut w, b"Playground | Kuda v0.14.0", b"Run kuda check, verify, fmt, run, native binary, and WebAssembly builds against the real Kuda compiler.", .Playground)
+    w.Write(b"<section class=\"play-shell\">")
     writeTpl(&mut w, RenderPlaygroundHead(g_tpl[..], b"", b""))
-    http.Write(&mut w, b"<form method=\"post\" action=\"/__actions/playground\"><input type=\"hidden\" name=\"_kd_csrf\" value=\"")
-    http.WriteEsc(&mut w, csrf)
-    http.Write(&mut w, b"\"><div class=\"play-toolbar\"><label class=\"sr-only\" for=\"preset-select\">Example preset</label><div class=\"select-wrap\"><select id=\"preset-select\" name=\"preset\">")
+    w.Write(b"<form method=\"post\" action=\"/__actions/playground\"><input type=\"hidden\" name=\"_kd_csrf\" value=\"")
+    w.WriteEsc(page.csrf)
+    w.Write(b"\"><div class=\"play-toolbar\"><label class=\"sr-only\" for=\"preset-select\">Example preset</label><div class=\"select-wrap\"><select id=\"preset-select\" name=\"preset\">")
     for i in 0..presets.Count() {
-        http.Write(&mut w, b"<option value=\"")
-        http.Write(&mut w, presets.ID(i))
-        if i == presetIdx {
-            http.Write(&mut w, b"\" selected>")
+        w.Write(b"<option value=\"")
+        w.Write(presets.ID(i))
+        if i == page.presetIdx {
+            w.Write(b"\" selected>")
         } else {
-            http.Write(&mut w, b"\">")
+            w.Write(b"\">")
         }
-        http.WriteEsc(&mut w, presets.Label(i))
-        http.Write(&mut w, b"</option>")
+        w.WriteEsc(presets.Label(i))
+        w.Write(b"</option>")
     }
-    http.Write(&mut w, b"</select><svg class=\"select-chevron\" viewBox=\"0 0 16 16\" fill=\"none\" aria-hidden=\"true\"><path d=\"M4 6l4 4 4-4\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></div>")
-
-    http.Write(&mut w, b"<div class=\"mode-group\" role=\"radiogroup\" aria-label=\"Compiler mode\">")
-    writeModeRadio(&mut w, b"check", b"Check", mode)
-    writeModeRadio(&mut w, b"verify", b"Verify", mode)
-    writeModeRadio(&mut w, b"fmt", b"Format", mode)
-    writeModeRadio(&mut w, b"run", b"Run", mode)
-    writeModeRadio(&mut w, b"bin", b"Binary", mode)
-    writeModeRadio(&mut w, b"wasm32", b"WASM32", mode)
-    http.Write(&mut w, b"</div><button class=\"cta-primary play-run\" type=\"submit\">Run compiler</button></div>")
-
-    http.Write(&mut w, b"<div class=\"play-grid\"><div class=\"play-pane\"><div class=\"pane-label\"><span>Source (max 8 KiB)</span><span>main.kd</span></div><label class=\"sr-only\" for=\"source\">Kuda source code</label><div class=\"editor-stage\"><pre id=\"source-highlight\" class=\"source-highlight\" aria-hidden=\"true\"><code>")
-    writeHighlighted(&mut w, kudaBin, source)
-    http.Write(&mut w, b"</code></pre><textarea id=\"source\" class=\"code-input\" name=\"source\" spellcheck=\"false\" autocomplete=\"off\" autocapitalize=\"off\">")
-    http.WriteEsc(&mut w, source)
-    http.Write(&mut w, b"</textarea></div></div><div class=\"play-pane play-pane--out\"><div class=\"pane-label\"><span>Compiler output</span>")
-    if hasOutput {
-        if ok {
-            http.Write(&mut w, b"<span class=\"status-pass\">")
+    w.Write(b"</select><svg class=\"select-chevron\" viewBox=\"0 0 16 16\" fill=\"none\" aria-hidden=\"true\"><path d=\"M4 6l4 4 4-4\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></div>")
+    w.Write(b"<div class=\"mode-group\" role=\"radiogroup\" aria-label=\"Compiler mode\">")
+    writeModeRadio(&mut w, b"check", b"Check", page.mode)
+    writeModeRadio(&mut w, b"verify", b"Verify", page.mode)
+    writeModeRadio(&mut w, b"fmt", b"Format", page.mode)
+    writeModeRadio(&mut w, b"run", b"Run", page.mode)
+    writeModeRadio(&mut w, b"bin", b"Binary", page.mode)
+    writeModeRadio(&mut w, b"wasm32", b"WASM32", page.mode)
+    w.Write(b"</div><button class=\"cta-primary play-run\" type=\"submit\">Run compiler</button></div>")
+    w.Write(b"<div class=\"play-grid\"><div class=\"play-pane\"><div class=\"pane-label\"><span>Source (max 8 KiB)</span><span>main.kd</span></div><label class=\"sr-only\" for=\"source\">Kuda source code</label><div class=\"editor-stage\"><pre id=\"source-highlight\" class=\"source-highlight\" aria-hidden=\"true\"><code>")
+    writeHighlighted(&mut w, kudaBin, page.source)
+    w.Write(b"</code></pre><textarea id=\"source\" class=\"code-input\" name=\"source\" spellcheck=\"false\" autocomplete=\"off\" autocapitalize=\"off\">")
+    w.WriteEsc(page.source)
+    w.Write(b"</textarea></div></div><div class=\"play-pane play-pane--out\"><div class=\"pane-label\"><span>Compiler output</span>")
+    if page.hasOutput {
+        if page.ok {
+            w.Write(b"<span class=\"status-pass\">")
         } else {
-            http.Write(&mut w, b"<span class=\"status-fail\">")
+            w.Write(b"<span class=\"status-fail\">")
         }
-        http.WriteEsc(&mut w, statusLabel)
-        http.Write(&mut w, b"</span>")
+        w.WriteEsc(page.statusLabel)
+        w.Write(b"</span>")
     } else {
-        http.Write(&mut w, b"<span>Ready</span>")
+        w.Write(b"<span>Ready</span>")
     }
-    if hasOutput {
-        if ok && text.Equal(mode, b"fmt") {
-            http.Write(&mut w, b"</div><pre class=\"play-output code-block\"><code>")
-            writeHighlighted(&mut w, kudaBin, output)
-            http.Write(&mut w, b"</code></pre></div></div></form>")
+    if page.hasOutput {
+        if page.ok && text.Equal(page.mode, b"fmt") {
+            w.Write(b"</div><pre class=\"play-output code-block\"><code>")
+            writeHighlighted(&mut w, kudaBin, page.output)
+            w.Write(b"</code></pre></div></div></form>")
         } else {
-            http.Write(&mut w, b"</div><pre class=\"play-output\">")
-            http.WriteEsc(&mut w, output)
-            http.Write(&mut w, b"</pre></div></div></form>")
+            w.Write(b"</div><pre class=\"play-output\">")
+            w.WriteEsc(page.output)
+            w.Write(b"</pre></div></div></form>")
         }
     } else {
-        http.Write(&mut w, b"</div><pre class=\"play-output play-output--empty\">Choose a preset and mode, then run the compiler to inspect diagnostics, formatted source, verification output, program stdout, native binary facts, or WASM32 metadata.</pre></div></div></form>")
+        w.Write(b"</div><pre class=\"play-output play-output--empty\">Choose a preset and mode, then run the compiler to inspect diagnostics, formatted source, verification output, program stdout, native binary facts, or WASM32 metadata.</pre></div></div></form>")
     }
-
-    http.Write(&mut w, b"<nav class=\"preset-links\" aria-label=\"Example presets\"><span>Presets:</span>")
+    w.Write(b"<nav class=\"preset-links\" aria-label=\"Example presets\"><span>Presets:</span>")
     for i in 0..presets.Count() {
-        http.Write(&mut w, b"<a href=\"/playground?preset=")
-        http.Write(&mut w, presets.ID(i))
-        http.Write(&mut w, b"\">")
-        http.WriteEsc(&mut w, presets.Label(i))
-        http.Write(&mut w, b"</a>")
+        w.Write(b"<a href=\"/playground?preset=")
+        w.Write(presets.ID(i))
+        w.Write(b"\">")
+        w.WriteEsc(presets.Label(i))
+        w.Write(b"</a>")
     }
-    http.Write(&mut w, b"</nav></section>")
-
-    writeDocFoot(&mut w, 1)
-    return http.Finish(&mut w)
+    w.Write(b"</nav></section>")
+    writeDocFoot(&mut w, .Playground)
+    return w.Finish()
 }
 
 // Interactive WebGPU / Canvas2D 3D showcase powered by zero-import client.wasm.
-func SendScene3D(fd: i32) -> bool uses /net:rw {
-    if !http.SendChunkedHead(fd, 200, b"text/html; charset=utf-8", b"Cache-Control: public, max-age=60\r\n") { return false }
-    var w = http.NewWriter(fd)
-    writeDocHead(&mut w, b"Scene3D WebGPU Demo | Kuda v0.11.0", b"Four interactive 3D scenes encoded to KGPU v2 binary frames by a zero-import Kuda WebAssembly module.", 5)
+func SendScene3D(res: &http.Response) -> bool uses /net:rw {
+    guard res.StartHTML(200, b"Cache-Control: public, max-age=60\r\n") else {
+        return true
+    }
+    var w = res.Writer()
+    writeDocHead(&mut w, b"Scene3D WebGPU Demo | Kuda v0.14.0", b"Four interactive 3D scenes encoded to KGPU v2 binary frames by a zero-import Kuda WebAssembly module.", .Scene3D)
     writeTpl(&mut w, RenderScene3DBody(g_tpl[..], b"", b""))
-    writeDocFoot(&mut w, 2)
-    return http.Finish(&mut w)
+    writeDocFoot(&mut w, .Scene3D)
+    return w.Finish()
 }
 
-func SendNotFound(fd: i32) -> bool uses /net:rw {
-    if !http.SendChunkedHead(fd, 404, b"text/html; charset=utf-8", b"Cache-Control: no-store\r\n") { return false }
-    var w = http.NewWriter(fd)
-    writeDocHead(&mut w, b"Not found | Kuda v0.11.0", b"Requested page not found.", 0)
+func SendNotFound(res: &http.Response) -> bool uses /net:rw {
+    guard res.StartHTML(404, b"Cache-Control: no-store\r\n") else {
+        return true
+    }
+    var w = res.Writer()
+    writeDocHead(&mut w, b"Not found | Kuda v0.14.0", b"Requested page not found.", .None)
     writeTpl(&mut w, RenderNotFoundBody(g_tpl[..], b"", b""))
-    writeDocFoot(&mut w, 0)
-    return http.Finish(&mut w)
+    writeDocFoot(&mut w, .None)
+    return w.Finish()
 }
