@@ -60,7 +60,7 @@ The pre-v0.10.0 `pub` keyword and legacy `fn` keyword are removed. Using `pub` f
 ## Operator Precedence (Lowest `1` to Highest `13`)
 
 | Prec | Category | Operators | Associativity |
-| ---: | --- | --- | --- |
+| --- | --- | --- | --- |
 | `1` | Logical OR | `\|\|` | Left |
 | `2` | Logical AND | `&&` | Left |
 | `3` | Bitwise OR | `\|` | Left |
@@ -78,7 +78,7 @@ The pre-v0.10.0 `pub` keyword and legacy `fn` keyword are removed. Using `pub` f
 ## Primitive and Built-In Types
 
 | Category | Types | 64-bit size | 32-bit size | Notes |
-| --- | --- | ---: | ---: | --- |
+| --- | --- | --- | --- | --- |
 | Unit and bool | `void`, `bool` | `0 B`, `1 B` | `0 B`, `1 B` | `bool` is strictly `0` or `1` |
 | Signed integers | `i8`, `i16`, `i32`, `i64`, `i128`, `isize` | `1..16 B` | `1..16 B` | `isize` matches pointer width |
 | Unsigned integers | `u8`, `u16`, `u32`, `u64`, `u128`, `usize` | `1..16 B` | `1..16 B` | `usize` matches pointer width |

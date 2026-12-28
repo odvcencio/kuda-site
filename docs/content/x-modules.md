@@ -5,7 +5,7 @@
 Alongside `std.*`, Kuda embeds 7 application and incubator modules under `x/*.kd` covering web protocols, 3D WebGPU framing, media codecs, deterministic netplay, text layout, slides, and TurboQuant quantization.
 
 | Module | Import | Source lines | Exported symbols | Purpose |
-| --- | --- | ---: | ---: | --- |
+| --- | --- | --- | --- | --- |
 | `x/media.kd` | `import x.media` | 198 | 14 | Bit reader, Golomb-Rice decoding, IMA-ADPCM audio codec, 4x4 SAD, YUV-to-RGB conversion, and audio ring indices. |
 | `x/netplay.kd` | `import x.netplay` | 69 | 15 | Deterministic rollback netcode frames, StepRng, FNV-64a hashing, and world-step checksums. |
 | `x/scene3d.kd` | `import x.scene3d` | 995 | 60 | Freestanding 3D scene state, `@wire` `SceneSyncHeader` and mesh sync packets, `KGPU v2` WebGPU frame encoding, and shader digests. |

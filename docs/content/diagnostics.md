@@ -17,7 +17,7 @@ Run `kuda fix --json file.kd` to retrieve structured AutoFix edits for diagnosti
 ## Diagnostic Prefix Overview
 
 | Prefix | Domain | Count |
-| --- | --- | ---: |
+| --- | --- | --- |
 | `KD1xxx` | Syntax and Grammar | 4 |
 | `KD2xxx` | Types, Generics, SIMD, and Symbols | 49 |
 | `KD3xxx` | Memory, Ownership, Borrows, and Closures | 31 |

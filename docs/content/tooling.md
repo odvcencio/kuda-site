@@ -11,7 +11,8 @@ The `kuda` command-line toolchain bundles compilation, checking, linting, format
 | `new [--script] <name> [--template=...]` | Scaffold a `kuda.toml` project (`cli`, `cell`, `web`, `sci`, `scene3d`) or executable script |
 | `init [--template=...]` | Initialize `kuda.toml` in the current directory |
 | `doctor [--json]` | Probe `go`, `ftlc`, `zig`, `clang`, `gcc`, `cells`, Vulkan, `naga`, `node`, `hypha`, `stdlib`, and `x` |
-| `doc [--format=md\|json] <file\|dir>` | Render structured API documentation from `.kd` source |
+| `api [--json\|--compact\|--all\|--source] <topic\|mod\|sym>` | Query the embedded offline v0.11.0 API reference and ranked `search` |
+| `doc [--short] [--format=md\|mdpp\|html\|json] <target> [Sym]` | Render truth-first GoDoc API docs across files, `std.*`, and `x.*` |
 | `build [flags] <target>` | Compile to `bin` (default), `native`, `gopkg`, `wasm32`, `js`, or `ptx` |
 | `run [flags] <file\|project> [-- args...]` | Compile and execute a project, file, or shebang script |
 | `eval`, `-e '<expr-or-stmts>'` | Evaluate a capability-safe Kuda one-liner (`--uses /io/stdout:wo`) |
@@ -113,6 +114,26 @@ kuda highlight --html --grammar assets/grammar/kuda.bin --query grammar/highligh
 | `variable.parameter` | `tk-param` |
 | `namespace` | `tk-ns` |
 
+## Offline API Reference (`kuda api`) and Cross-File GoDoc (`kuda doc`)
+
+The full Kuda v0.11.0 API reference lives inside the `kuda` binary itself, parsed directly from the 16 embedded `std.*` modules, 7 embedded `x.*` modules, built-ins, attributes, and `KDxxxx` diagnostic catalog so agents never need a repository checkout or network access.
+
+```sh
+kuda api
+kuda api capabilities
+kuda api std.math.SinF64
+kuda api --compact std.collections
+kuda api --json std.wire
+kuda api search split_at_mut
+kuda doc std.math.SinF64
+kuda doc --short . MyStruct
+```
+
+- **Truth-first ordering**: Every symbol leads with compiler-extracted facts (signature, attributes, `uses` capabilities, fields/variants, attached cross-file `impl` methods, and `file:line`), followed by the first-sentence summary and GoDoc comment.
+- **Zero-prose agent mode**: Pass `--compact` to `kuda api` or `--short` to `kuda doc` to emit only signatures, attributes, and capability rows without prose comments.
+- **Cross-file GoDoc links**: Reference symbols across files and embedded modules with `[Symbol]`, `[Type.Member]`, `[pkg.Symbol]`, `[std.mod.Sym]`, or `[x.mod.Sym]` in doc comments; both `kuda doc` and LSP hover resolve them and attach `impl` methods declared in sibling files.
+- **14 embedded guide topics**: `overview`, `syntax`, `types`, `memory`, `errors`, `capabilities`, `concurrency`, `simd`, `web`, `mdpp`, `cli`, `builtins`, `diagnostics`, and `recipes`.
+
 ## LSP 3.17 Server and Editor Support
 
 Run `kuda lsp --root .` to launch the Language Server Protocol 3.17 server over stdio. Ready-to-install editor configurations live under `editors/vscode`, `editors/neovim`, and `editors/zed`.
@@ -122,7 +143,7 @@ Run `kuda lsp --root .` to launch the Language Server Protocol 3.17 server over 
 
 ## Agent-Native MCP Server (`mcp/`)
 
-`kuda mcp --workspace .` starts a zero-dependency Model Context Protocol (`2025-03-26`) stdio server providing 16 structured compiler tools, 25 read-only resources, and 4 guided prompts for coding agents. Agents can check, lint, format, verify, explain diagnostics, inspect wire layouts, and query capability graphs without shelling out to fragile regex parsers.
+`kuda mcp --workspace .` starts a zero-dependency Model Context Protocol (`2025-03-26`) stdio server providing 24 structured compiler tools (25 with `--allow-benchmarks`), including `kuda_api` and `kuda_doc`, 26 read-only resources (including `kuda://api`), and 4 guided prompts for coding agents. Agents can check, lint, format, verify, explain diagnostics, inspect wire layouts, and query capability graphs without shelling out to fragile regex parsers.
 
 ## Plan 9 `acid` Inspection
 

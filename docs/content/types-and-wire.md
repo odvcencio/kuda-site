@@ -232,7 +232,7 @@ func SizeOfOp() -> usize {
 From lowest (`1`) to highest (`13`):
 
 | Prec | Category | Operators | Associativity |
-| ---: | --- | --- | --- |
+| --- | --- | --- | --- |
 | `1` | Logical OR | `\|\|` | Left |
 | `2` | Logical AND | `&&` | Left |
 | `3` | Bitwise OR | `\|` | Left |

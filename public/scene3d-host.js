@@ -2,7 +2,7 @@
 // Fixes createGPUPlayer({ canvas, onGPUError }) options contract and awaits
 // replay cleanly. Falls back smoothly to a lit 3-point Canvas2D 3D renderer over
 // the exact same WASM geometry and instance buffers when WebGPU is unavailable.
-import { createGPUPlayer, decodeKGPU } from "/gpu.js?v=3";
+import { createGPUPlayer, decodeKGPU } from "/gpu.js?v=4";
 
 const canvas = document.getElementById("scene-canvas");
 const hudRenderer = document.getElementById("hud-renderer");
@@ -338,7 +338,7 @@ async function boot() {
   if (!canvas) return;
   attachEvents();
 
-  const resp = await fetch("/client.wasm?v=3");
+  const resp = await fetch("/client.wasm?v=4");
   if (!resp.ok) throw new Error(`client.wasm fetch failed: ${resp.status}`);
   const bytes = await resp.arrayBuffer();
   const mod = await WebAssembly.compile(bytes);

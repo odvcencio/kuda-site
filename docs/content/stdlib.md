@@ -5,7 +5,7 @@
 Kuda embeds 16 core standard library modules directly inside the compiler binary under `stdlib/*.kd`. Every module is designed for zero heap allocation using caller-owned buffers and fixed arrays.
 
 | Module | Import | Source lines | Exported symbols | Purpose |
-| --- | --- | ---: | ---: | --- |
+| --- | --- | --- | --- | --- |
 | `stdlib/collections.kd` | `import std.collections` | 2020 | 265 | Caller-buffered zero-alloc `BitSet256`, `Ring64`, generational `Slab64`, `HashMap64`, `MapU64`, generic `Map<K, V>`, `Set<T>`, `OrderedMap<K, V>`, `SlabArena`, and typed arena vectors. |
 | `stdlib/core.kd` | `import std.core` | 205 | 23 | Core comparison, clamping, alignment, bit utilities, and invariant helpers. |
 | `stdlib/crypto.kd` | `import std.crypto` | 558 | 36 | Constant-time SHA-256, HMAC-SHA256, HKDF, ChaCha20, Poly1305, and AEAD helpers. |

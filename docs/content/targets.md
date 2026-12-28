@@ -84,7 +84,7 @@ func Dot4(xs: []f32, ys: []f32) -> f32 {
 Production Go services often require `CGO_ENABLED=0` for fast cross-compilation, static binaries, and `-race` visibility. Because Go's built-in assembler (`cmd/asm`) is a Plan 9 assembler, `emit/gopkg` pairs `ftlc -O3` position-independent machine code inside `NOSPLIT` Plan 9 `.s` files with an auto-generated pure-Go MIR twin from the same `.kd` source.
 
 | Workload (Linux x86-64, GOMAXPROCS=1) | Pure Go | CGo | Kuda `gopkg` (`CGO_ENABLED=0`) |
-| --- | ---: | ---: | ---: |
+| --- | --- | --- | --- |
 | `NoopWirePing` | `0.84 ns/op` | `47.99 - 50.24 ns/op` | `1.22 - 1.40 ns/op` (`0 allocs`) |
 | `VerifyCellMagic` (`152 B`) | `1.59 ns/op` | `53.75 ns/op` | `2.33 ns/op` (`0 allocs`) |
 | `DecodeGSXMHeader` (`24 B`) | `2.40 ns/op` | `49.20 ns/op` | `3.08 ns/op` (`0 allocs`) |
@@ -115,7 +115,7 @@ The portable builder supports nine targets: `linux/amd64`, `linux/arm64`, `darwi
 Kuda ships zero hand-written `.js` runtime files inside `emit/js/`. Both browser ES2022 modules are lowered directly from Kuda `@target(js)` Typed MIR and minified through `emitjs.Emit` with dead-code elimination:
 
 | Module | Flag | Minified raw | Gzip-9 | Exports |
-| --- | --- | ---: | ---: | --- |
+| --- | --- | --- | --- | --- |
 | `boot.js` | `--browser-runtime` | `8,161 B` | `3,787 B` | `applyGSXM`, `createBridge`, `managedLink`, `swapPage`, `navigation`, `boot`, `connectLive` |
 | `gpu.js` | `--gpu-runtime` | `10,989 B` | `4,607 B` | `decodeKGPU`, `createGPUPlayer` |
 
